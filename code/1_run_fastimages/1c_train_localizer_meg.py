@@ -30,6 +30,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.exceptions import ConvergenceWarning
 
 from meg_utils import decoding
+from meg_utils.misc import make_seed
 from meg_utils.decoding import LogisticRegressionOvaNegX
 from bids_utils import layout_MEG as layout
 from bids_utils import load_localizer, make_bids_fname
@@ -128,7 +129,8 @@ for subject in tqdm(layout.subjects, desc='training classifiers'):
 
     if len(set(np.bincount(data_y))) != 1:
         logging.info(f'stratifying for {subject=} as unequal classes found')
-        data_x, data_y = decoding.stratify(data_x, data_y)
+        # seeded, else the undersampled trials differ between runs
+        data_x, data_y = decoding.stratify(data_x, data_y, random_state=make_seed(subject))
 
     subj_params = best_params[subject]
 

@@ -114,8 +114,8 @@ def run_power_contour(max_trials, n_samples, n_draws=1000, overwrite=False):
     for iv in intervals:
         print(f'starting with {iv=} for {n_samples=} ')
 
-        tr_fwd = settings.exp_tr[iv]['fwd']
-        tr_bkw = settings.exp_tr[iv]['bkw']
+        tr_fwd = settings.exp_tr[iv]['onset']
+        tr_bkw = settings.exp_tr[iv]['offset']
 
         # extract all slopes for this interval: [n_subj, n_trials, n_trs]
         df_sel = df_slopes[df_slopes.interval == iv].sort_values(

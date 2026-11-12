@@ -110,7 +110,8 @@ params = list(product(n_trials_range, n_samples_range))
 for iv in intervals:
     # extract mean slopes for fwd and bkw periods
     for period in ['bkw', 'fwd']:
-        df_sel = df_mean[(df_mean.interval==iv) & (df_mean.period==period)]
+        period_slopes = {'fwd': 'onset', 'bkw': 'offset'}[period]
+        df_sel = df_mean[(df_mean.interval==iv) & (df_mean.period==period_slopes)]
         df_sel = df_sel.sort_values(['subject', 'trial'])
         slopes = df_sel.slope.values.reshape([len(subjects), -1])
         ps = pool(delayed(bootstrap)(slopes, nt, ns, n_draws=n_draws)

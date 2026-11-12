@@ -16,6 +16,8 @@ import tdlm
 import settings
 from meg_utils import plotting
 
+np.random.seed(0)  # reproducible noise in the illustration
+
 color_fwd = sns.color_palette()[1]
 color_bkw = sns.color_palette()[2]
 

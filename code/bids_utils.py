@@ -185,13 +185,13 @@ def load_behaviour(subject, **filters):
 
     Notes
     -----
-    - The function assumes that the BIDS layout object `layout` is already defined and accessible.
+    - The function assumes that the BIDS layout object `layout_MEG` is already defined and accessible.
     - The function uses caching to store results for faster subsequent access.
     - The function expects exactly one behavioral file per subject; otherwise, an assertion error is raised.
 
     Examples
     --------
-    >>> df = load_behaviour(subject='01', task='main', run=1)
+    >>> df = load_behaviour(subject='01', condition='sequence', trial_type='stimulus')
     >>> print(df.head())
     """
     subject = _norm_subj(subject)
@@ -319,8 +319,10 @@ def load_decoding_seq_3T(subject, classifier=settings.categories,
                          mask='cv', test_set='test-seq_long', **filters):
     """load the probability estimates of the sequence trials, wall-time aligned TR onsets"""
     subject = _norm_subj(subject)
+    # the resting state has no trials and string run labels, see load_decoding_rest_3T
     assert test_set in ['test-odd_peak', 'test-odd_long', 'test-seq_long',
-                        'test-rep_long', 'test-seq_cue', 'test-rep_cue', 'rest']
+                        'test-rep_long', 'test-seq_cue', 'test-rep_cue'], \
+        f'unknown {test_set=}, use load_decoding_rest_3T for the resting state'
     if 'seq' in test_set:
         condition='sequence'
     elif 'odd' in test_set:
@@ -353,6 +355,53 @@ def load_decoding_seq_3T(subject, classifier=settings.categories,
         df_proba = misc.convert_to_numeric(df_proba)
     df_proba['subject'] = df_proba['id'].apply(_norm_subj)
     return df_proba
+
+
+def load_decoding_rest_3T(subject, session=1, run='pre', mask='union',
+                          classifier=settings.categories):
+    """
+    Load the classifier probabilities of one resting state of the 3T dataset.
+
+    Parameters
+    ----------
+    subject : str or int
+        The subject identifier, e.g. 5, '05' or 'sub-05'.
+    session : str or int
+        Session of the resting state, 1 or 2 (or 'ses-01', 'ses-02').
+    run : str
+        'pre' (before the task) or 'post' (after the task).
+    mask : str
+        Mask of the decoder. The resting states were only decoded with
+        'union' and 'union_hpc', not with 'cv' as the task trials.
+    classifier : list of str
+        One-vs-rest classifiers to load, the columns are in this order.
+
+    Returns
+    -------
+    numpy.ndarray
+        Probabilities of shape (n_trs, n_classifiers), one row per TR
+        (1.25 s). sub-01 to sub-04 have no pre-task rest in session 1, and
+        sub-01 none in session 2, which raises an AssertionError.
+    """
+    subject = _norm_subj(subject)
+    session = int(''.join([x for x in str(session) if x.isdigit()]))
+    assert session in [1, 2], f'session must be 1 or 2, but was {session=}'
+    run = str(run).replace('run-', '')
+    assert run in ['pre', 'post'], f'run must be pre or post, but was {run=}'
+    assert mask in ['union', 'union_hpc'], \
+        f'resting state was only decoded with union and union_hpc masks, not {mask=}'
+
+    df_proba = load_decoding_3T(subject, test_set='rest', mask=mask,
+                                session=f'ses-{session:02d}', run_study=f'run-{run}',
+                                classifier=list(classifier))
+    # keep the probability of the classifier's own class, not of 'other'
+    df_proba = df_proba[df_proba['class'] == df_proba['classifier']]
+    df_wide = df_proba.pivot(index='tr', columns='classifier', values='probability')
+    df_wide = df_wide[list(classifier)].sort_index()
+    assert (np.diff(df_wide.index) == 1).all(), f'{subject=} TRs are not consecutive'
+    assert not df_wide.isna().any().any(), f'{subject=} missing probabilities'
+    # convert_to_numeric gives nullable dtypes, i.e. an object array with .values
+    return df_wide.to_numpy(dtype=float)
 
 
 @mem.cache
@@ -461,6 +510,7 @@ def load_fast_sequences(subject, intervals=[32, 64, 128, 512], sfreq=100,
 @mem.cache
 def load_fast_images(subject, intervals=[32, 64, 128, 512], tmin=-0.2, tmax=0.5,
                      sfreq=100, verbose=False, positions=[1,2,3,4, 5]):
+    assert intervals==[32, 64, 128, 512], 'intervals can only be [32, 64, 128, 512], NOTIMPLEMENTEDERROR'
     subject = _norm_subj(subject)
     main_files = layout_MEG.get(subject=subject, suffix='raw',
                             scope='derivatives', proc='clean',
@@ -628,14 +678,78 @@ def load_localizer(subject, tmin=-0.2, tmax=0.8, sfreq=100, verbose=False):
     assert min(data_y)==0
     return data_x, data_y, df_beh
 
+def load_resting_state(subject, session, sfreq=100, verbose=False):
+    """
+    Load the preprocessed resting state data, truncated to the start/end trigger.
+
+    Parameters
+    ----------
+    subject : str or int
+        The subject identifier, e.g. 1, '01' or 'sub-01'.
+    session : str or int
+        Which resting state to load, 1 or 'rest1' (pre-task) or
+        2 or 'rest2' (post-task).
+    sfreq : float
+        Sampling frequency to resample to, at most 100 Hz (that of the
+        preprocessed data).
+    verbose : bool
+        Whether to print MNE and pipeline output.
+
+    Returns
+    -------
+    numpy.ndarray
+        Normalized MEG data of shape (n_channels, n_timepoints). If the start
+        trigger is missing (sub-03, sub-09, sub-13 in rest2), the data starts
+        at the beginning of the recording.
+    """
+    verbose_mne = 'ERROR' if not verbose else 'WARNING'
+
+    subject = _norm_subj(subject)
+    rs = int(''.join([x for x in str(session) if x.isdigit()]))
+    assert rs in [1, 2], f'session must include a 1 or 2, but was {session=}'
+    rs_files = layout_MEG.get(subject=subject, suffix='raw',
+                              scope='derivatives', proc='clean',
+                              task=f'rest{rs}', return_type='filenames')
+    events_file = layout_MEG.get(subject=subject, task=f'rest{rs}', suffix='events', extension='tsv')
+
+    assert len(rs_files)==1, f'more or less than one RS file found for {rs=} = {rs_files}'
+    assert len(events_file)==1, f'more or less than one event file found for {rs=} = {events_file}'
+    df_events = pd.read_csv(events_file[0], sep='\t')
+
+    pipe = DataPipeline([
+        ('load raw', LoadRawStep(verbose=verbose_mne)),
+        (f'resampling to {sfreq}Hz (optional)', ResampleStep(sfreq=sfreq, verbose=verbose_mne)),
+        ('pick meg', CustomStep(lambda x: x.pick('meg', verbose='ERROR'))),
+        ('normalization', NormalizationStep(rescale_meg_transform_outlier, picks='meg')),
+        # ('stratify', StratifyStep()),
+        ('to array', ToArrayStep(X=True, y=True))
+        ], verbose=verbose)
+    data_x, _ = pipe.transform(rs_files[0])
+    # 'sample' in events.tsv is at the raw BIDS sfreq (250 Hz), so use the onset
+    # in seconds (relative to the recording start) and convert to the data sfreq
+    start = int(round(row['onset'].iloc[0]*sfreq)) if len(row:=df_events.query('value==1')) else 0
+    end = int(round(row['onset'].iloc[0]*sfreq)) if len(row:=df_events.query('value==2')) else -1
+
+    assert start<data_x.shape[1], 'sanity check failed, start outside bounds'
+    assert end<data_x.shape[1], 'sanity check failed, end outside bounds'
+
+    # return truncated data from start to end trigger
+    return data_x[:, start:end]
+
 #%% in-file testing
 
 if __name__ == '__main__':
+    from tqdm import tqdm
+    subjects = [f'sub-{i:02d}' for i in range(1, 31)]
+
+    for sub in  tqdm(subjects):
+        load_resting_state(sub, 1)
+        load_resting_state(sub, 2)
 
     variants = [1, '1', '01', 'sub-01']
     for subj in variants:
         print(f'Testing subject={subj!r}')
-        get_decoding_accuracy(subj)
+        get_decoding_accuracy_MEG(subj)
         load_latest_classifier(subj)
         load_behaviour(subj)
         load_fast_images(subj)

@@ -49,6 +49,7 @@ bids_base = BIDSPath(
 )
 
 pkl_seq = bids_base.copy().update(processing='trials', suffix='sequenceness', extension='.pkl.gz')
+pkl_rs = bids_base.copy().update(processing='rest', suffix='proba', extension='.pkl.gz')
 
 
 try:
@@ -62,9 +63,26 @@ try:
 except FileNotFoundError:
     print('results not computed yet')
 
+#%% run the classifiers on the resting state data and save probabilities
+# we need those later for the false positive discovery rate
+
+probas = {}
+
+for subject in tqdm(layout.subjects, 'calculating TDLM for resting state'):
+    # load classifier that we previously computed
+    # use mean classifier, not individually tuned
+    clf = bids_utils.load_latest_classifier(subject, which='mean')
+
+    # load fast sequence trials
+    probas[subject] = {}
+    for rs in ['rest1', 'rest2']:
+        data_x = bids_utils.load_resting_state(subject, rs)
+        proba = clf.predict_proba(data_x.T)
+        probas[subject][rs] = proba
+
+joblib.dump(probas, str(pkl_rs))
+
 #%% run TDLM calculation, save individual trial's sequenceness
-
-
 df = pd.DataFrame()
 
 sf_trials = {interval: [] for interval in intervals}
@@ -75,7 +93,7 @@ sb_mean = {interval: [] for interval in intervals}
 # also save in one homungus data frame
 df_seq = pd.DataFrame()
 
-for subject in tqdm(layout.subjects, 'calculating TDLM'):
+for subject in tqdm(layout.subjects, 'calculating TDLM for fastimages'):
     # load classifier that we previously computed
     # use mean classifier, not individually tuned
     clf = bids_utils.load_latest_classifier(subject, which='mean')
@@ -221,6 +239,13 @@ for i, interval in enumerate(intervals):
 
 plotting.normalize_lims(axs, which='y')
 
+# significance bars: a light and a dark shade per direction, so that the two
+# tests can be told apart (same hue with different alpha was hard to see)
+colors_sig = {('fwd', 'signflip'): '#fdae6b',  # light orange
+              ('fwd', 'cluster'):  '#d94801',  # reddish orange
+              ('bkw', 'signflip'): '#a1d99b',  # light green
+              ('bkw', 'cluster'):  '#238b45'}  # dark green
+
 # statistical testing
 for i, interval in enumerate(intervals):
     ax = axs[ i]
@@ -233,16 +258,16 @@ for i, interval in enumerate(intervals):
         clusters = misc.get_clusters(pvals<0.05, start=1)
         bounds = [b for significant, b in clusters if significant]
         for b1, b2 in bounds:
-            ax.axvspan(b1*10-5, b2*10+5, alpha=0.3, linestyle='-', linewidth=3,
-                       color=settings.color_bkw if d else settings.color_fwd,
-                       ymin=0.95, ymax=1, label=f'{direction} signlip-perm<0.05')
+            ax.axvspan(b1*10-5, b2*10+5, alpha=1, linestyle='-', linewidth=1,
+                       color=colors_sig[(direction, 'signflip')],
+                       ymin=0.95, ymax=1, label=f'{direction} signflip-perm<0.05')
 
         _, clusters, pvals, _ = permutation_cluster_1samp_test(sx, seed=i, verbose=False)
         clusters = [c[0] for c, p in zip(clusters, pvals) if p<0.05]
         for cl in clusters:
             b1, b2 = cl[0], cl[-1]
-            ax.axvspan(b1*10+5, b2*10+15, alpha=0.6, linestyle='--', linewidth=3,
-                       color=settings.color_bkw if d else settings.color_fwd,
+            ax.axvspan(b1*10+5, b2*10+15, alpha=1, linestyle='-', linewidth=1,
+                       color=colors_sig[(direction, 'cluster')],
                        ymin=0.9, ymax=0.95, label=f'{direction} cluster-perm<0.05')
 
         # t-test at expected lag ±10ms against zero
@@ -266,7 +291,9 @@ for ax in fig.axes:
 fig.legend(by_label.values(), by_label.keys(), loc="upper right", bbox_to_anchor=(1, 0.95),
            ncol=3)
 # fig.tight_layout()
-savefig(fig, f'{settings.plot_dir}/figures/fast_images_sequenceness_all.png')
+# the figure is created with dpi=80, at which the minus signs of the tick labels
+# are only 1 px thin and vanish when the image is scaled down, so save in high res
+savefig(fig, f'{settings.plot_dir}/figures/fast_images_sequenceness_all.png', dpi=300)
 
 
 
@@ -527,7 +554,7 @@ ax.set(title='behavioural accuracy')
 
 # fig.suptitle('Mean sequenceness across conditions vs decoding and behavioral accuracy')
 fig.tight_layout()
-savefig(fig, settings.plot_dir + '/figues/sequenceness_correlations_mean.png')
+savefig(fig, settings.plot_dir + '/figures/sequenceness_correlations_mean.png')
 
 #%% supplement: trial-level: sequenceness vs reaction time
 from scipy.stats import zscore, pearsonr

@@ -26,6 +26,7 @@ from mne_bids import BIDSPath
 from sklearn.exceptions import ConvergenceWarning
 
 from meg_utils import decoding
+from meg_utils.misc import make_seed
 from meg_utils.decoding import LogisticRegressionOvaNegX
 from bids_utils import layout_MEG as layout
 from bids_utils import load_localizer, load_fast_images
@@ -110,7 +111,8 @@ def run_generalization(subject, l1_value, source='slow', target='fast', overwrit
     elif source == 'fast':
         source_x, source_y, _ = load_fast_images(subject=subject, tmin=tmin_source, tmax=tmax_source, verbose=False)
 
-    source_x, source_y = decoding.stratify(source_x, source_y)
+    source_x, source_y = decoding.stratify(source_x, source_y,
+                                           random_state=make_seed(subject, source))
 
     # Create classifier
     clf = LogisticRegressionOvaNegX(
@@ -140,7 +142,8 @@ def run_generalization(subject, l1_value, source='slow', target='fast', overwrit
         else:
             target_x, target_y, _ = load_fast_images(subject=subject, tmin=tmin_target, tmax=tmax_target, verbose=False)
 
-        target_x, target_y = decoding.stratify(target_x, target_y)
+        target_x, target_y = decoding.stratify(target_x, target_y,
+                                               random_state=make_seed(subject, target))
 
         print(f'Computing transfer {source}->{target} for {subject=}, C={l1_value:.6f}...')
         heatmap = decoding.decoding_heatmap_transfer(

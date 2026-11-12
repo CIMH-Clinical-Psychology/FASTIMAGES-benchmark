@@ -125,7 +125,10 @@ def run_gridsearch_l1(subject, condition='slow', overwrite=False):
         data_x, data_y, df_beh = load_fast_images(subject=subject, tmin=tmin, tmax=tmax, verbose=False)
         interval_times = df_beh.interval_time.values.astype(int)
 
-    data_x, data_y = decoding.stratify(data_x, data_y)
+    # stratify also shuffles the trial order, which determines the CV folds,
+    # so it must be seeded for the gridsearch to be reproducible
+    data_x, data_y = decoding.stratify(data_x, data_y,
+                                       random_state=misc.make_seed(subject, condition))
 
     # Run grid search over fixed L1 values
     print(f'{subject=} {condition=}: running {len(L1_VALUES)} L1 values')

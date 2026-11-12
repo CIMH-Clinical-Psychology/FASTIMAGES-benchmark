@@ -15,4 +15,5 @@ pyEDFlib==0.1.42
 scikit_learn==1.8.0
 scipy==1.17.1
 seaborn==0.13.2
+tdlm-python==0.5.2
 tqdm==4.66.6

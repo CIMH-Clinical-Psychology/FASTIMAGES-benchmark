@@ -88,7 +88,7 @@ for subject in tqdm(subjects_MEG, desc='MEG: extracting probas'):
 
     # mean classifier (matches 1a_run_tdlm_meg.py)
     clf = bids_utils.load_latest_classifier(subject, which='mean')
-
+    asd
     # data_x: (n_trials, n_channels, n_timepoints); beh: list of per-trial DataFrames
     data_x, _, beh = bids_utils.load_fast_sequences(subject, intervals=intervals_MEG)
 
