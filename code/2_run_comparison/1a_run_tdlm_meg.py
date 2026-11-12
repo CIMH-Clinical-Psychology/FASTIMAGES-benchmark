@@ -310,8 +310,11 @@ df_seq = res['df_seq']
 
 # heatmap
 
-vmin = df_seq.sequenceness.quantile(0.001)
-vmax = df_seq.sequenceness.quantile(0.999)
+# color limits from the plotted participant means (df_seq holds raw single trials),
+# symmetric around 0 and the same for all panels and both directions
+vmax = np.nanquantile(np.abs(np.concatenate([s[iv][:, 0, 1:].ravel() for s in [sf_mean, sb_mean]
+                                             for iv in intervals])), 0.999)
+vmin = -vmax
 
 # mosaic heatmap: forward and backward in one row with proportional widths
 max_lags = [np.round(int(((iv/10) + 10))/3).astype(int) for iv in intervals]
