@@ -22,7 +22,7 @@ If you just want to test your sequence-detection algorithm against real neural s
 git clone https://github.com/CIMH-Clinical-Psychology/FASTIMAGES-benchmark
 cd FASTIMAGES-benchmark
 pip install h5py numpy pandas matplotlib seaborn  # core deps
-pip install tdlm-python==0.5.2  # only if you run the TDLM example
+pip install tdlm-python==0.5.3  # only if you run the TDLM example
 pip install git+https://github.com/skjerns/SODA-Python/  # only if you run the SODA example
 ```
 
@@ -67,7 +67,7 @@ The steps below regenerate the figures and the published probabilities from raw 
    If you also want to run the example scripts that depend on third-party algorithms, install them too:
 
    ```bash
-   pip install tdlm-python==0.5.2
+   pip install tdlm-python==0.5.3
    pip install git+https://github.com/skjerns/SODA-Python/ 
    ```
 
