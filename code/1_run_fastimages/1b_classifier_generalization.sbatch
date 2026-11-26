@@ -8,7 +8,7 @@
 #SBATCH --array=1-900
 
 source ~/zi_nextcloud/misc/setup_slurm.sh
-# python of the pinned env of requirements.txt (tdlm 0.5.2, soda), as in the revision runs;
+# python of the env from requirements.txt (tdlm 0.5.3, code identical to the 0.5.2 used for the revision runs, soda);
 # setup_slurm.sh activates the env `slurm`, which has no soda
 PYTHON=~/.conda/envs/fastimages-v2/bin/python
 

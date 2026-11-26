@@ -74,7 +74,7 @@ warnings.filterwarnings('ignore', message='No cluster found.*')
 
 intervals = [32, 64, 128, 512]
 rest = 'rest1'  # pre-task resting state as control
-zscore_lags = False  # no z-scoring, as the trials in 1a (z-scored version: zscore/5b_tdlm_FA_analysis_zscore.py)
+zscore_lags = False  # no z-scoring, as the trials in 1a
 scale_lags = False  # True: divide the sequenceness of each window by its SD across lags
 n_trials = 16  # windows per participant: the trials per speed condition of the task (1a)
 n_draws = 1000  # random sets of windows

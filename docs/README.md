@@ -1,6 +1,6 @@
 # FASTIMAGES project page
 
-GitHub Pages for **FASTIMAGES: Validating replay detection methods in human neuroimaging using a combined MEG and fMRI dataset**.
+GitHub Pages for **FASTIMAGES: Benchmarking replay detection methods in human neuroimaging using a combined MEG and fMRI dataset**.
 
 view the rendered page here: https://cimh-clinical-psychology.github.io/FASTIMAGES-benchmark/
 

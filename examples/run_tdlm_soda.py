@@ -53,8 +53,6 @@ for path in sorted(glob.glob(os.path.join(MEG_DIR, 'sub-*.h5'))):
     subject_id = int(os.path.basename(path)[4:6])  # 'sub-07.h5' → 7
 
     for k in range(probas.shape[0]):
-        # divide each class probability by its mean across time (remove bias)
-        proba = probas[k] / probas[k].mean(axis=0, keepdims=True)
         iv = int(intervals[k])
 
         # Build a 5×5 transition-frequency matrix from the trial's sequence.
@@ -64,10 +62,16 @@ for path in sorted(glob.glob(os.path.join(MEG_DIR, 'sub-*.h5'))):
         # Maximum lag of interest: up to (ISI + 100 ms) × 1.5 in 10-ms samples.
         # Prevents picking up the next-but-one image as a sequence lag.
         max_lag = int(((iv / 10) + 10) * 1.5)
-        # Restrict to the 5 displayed images + max_lag — don't analyse buffer.
+        # Analyse the window from the first image (sample 20, the epoch starts
+        # 200 ms before it) until the 5 images were shown + max_lag, so the
+        # buffer after the sequence is not analysed (as in the paper).
+        pre = 20
         length = int((iv + 100) * 5) // 10 + max_lag
+        proba = probas[k][pre:pre + length]
+        # divide each class probability by its mean within the window (remove bias)
+        proba = proba / proba.mean(axis=0, keepdims=True)
 
-        sf, sb = tdlm.compute_1step(proba[:length, :], tf,
+        sf, sb = tdlm.compute_1step(proba, tf,
                                     n_shuf=100, max_lag=max_lag,
                                     rng=subject_id)
         sf_by_iv.setdefault(iv, []).append(sf[0])  # sf[0] = unshuffled

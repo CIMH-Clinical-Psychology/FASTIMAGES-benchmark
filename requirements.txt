@@ -1,19 +1,20 @@
 autoreject==0.4.3
-dask
-dask-jobqueue
-imageio
+h5py==3.16.0
+imageio==2.38.0
 joblib==1.5.3
 matplotlib==3.9.2
 mne==1.11.0
-mne-bids
+mne-bids==0.20.0
 natsort==8.4.0
 numpy==2.2.6
 pandas==2.3.3
-pingouin
+pingouin==0.6.1
 pybids==0.21.0
 pyEDFlib==0.1.42
 scikit_learn==1.8.0
 scipy==1.17.1
 seaborn==0.13.2
+soda-python @ git+https://github.com/skjerns/SODA-Python@397d7bd5076b3cc7f563d0a6f52de2ac4eb7b7af
 tdlm-python==0.5.3
+threadpoolctl==3.7.0
 tqdm==4.66.6

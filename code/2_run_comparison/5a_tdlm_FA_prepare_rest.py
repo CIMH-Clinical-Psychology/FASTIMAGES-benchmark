@@ -19,10 +19,9 @@ i.e. the sequence plus max_lag), normalizes the probabilities over this window
 and computes TDLM with the max lag of the speed condition. Windows therefore
 span `length` samples (85/106/148/397 for ISI 32/64/128/512). Until 2026-11,
 1a and this script used 297-sample windows (normalized over all 297 samples,
-TDLM on the first `length` of them, at most 297). The z-scored version
-(zscore/1a_run_tdlm_meg_zscore.py, zscore/5b_tdlm_FA_analysis_zscore.py)
-z-scores the sequenceness of each trial across lags, which needs to be done
-after `betas_to_sequenceness`.
+TDLM on the first `length` of them, at most 297). A z-scored version (as in
+zscore/1a_run_tdlm_meg_zscore.py) would z-score the sequenceness of each trial
+across lags, which needs to be done after `betas_to_sequenceness`.
 
 With --collect, the betas of all participants are then collected in one .npy
 per speed condition, and every window gets one of the two sequences that the

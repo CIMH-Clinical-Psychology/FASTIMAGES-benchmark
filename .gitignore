@@ -13,6 +13,11 @@ code/**/*.png
 code/**/*.svg
 # data exports
 *.zip
+# local helpers and notes, not part of the published code
+code/dask_utils.py
+code/check_data.py
+CLAUDE.md
+revision-notes.md
 
 # C extensions
 *.so

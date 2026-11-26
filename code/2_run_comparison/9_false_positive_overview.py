@@ -97,19 +97,22 @@ def fmt(r):
     return f'{r.rate:.1%} ({r.ci_low:.1%}-{r.ci_high:.1%})'.replace('%', '')
 
 
-header = '| test | mean | ' + ' | '.join(f'{settings.format_interval(iv)} ms' for iv in intervals) + ' |'
+# the table follows Supplement Table 1 of the paper: the four speed conditions of both
+# modalities (132-612 ms), without the 2148 ms condition (SODA only); the mean is over these four
+table_intervals = [iv for iv in intervals if iv != 2048]
+header = '| test | mean | ' + ' | '.join(f'{settings.format_interval(iv)} ms' for iv in table_intervals) + ' |'
 lines = ['# False positive rate of all tests on the resting state', '',
          'Rate in % with the 95% Wilson confidence interval. Made by `9_false_positive_overview.py`.', '',
-         header, '|---' * (len(intervals) + 2) + '|']
+         header, '|---' * (len(table_intervals) + 2) + '|']
 for modality, labels in tests.items():
     sel_mod = df_all[df_all.modality == modality]
     n_samples, n_trials, n_draws = sel_mod[['n_samples', 'n_trials', 'n_draws']].iloc[0]
     section = (f'{titles[modality]} ({n_samples} participants x {n_trials} windows, '
                f'{n_draws} draws)')
-    lines.append(f'| **{section}** |' + ' |' * (len(intervals) + 1))
+    lines.append(f'| **{section}** |' + ' |' * (len(table_intervals) + 1))
     for method, (label, _) in labels.items():
-        sel = sel_mod[sel_mod.method == method].set_index('interval')
-        cells = [fmt(sel.loc[iv]) if iv in sel.index else '-' for iv in intervals]
+        sel = sel_mod[(sel_mod.method == method) & sel_mod.interval.isin(table_intervals)].set_index('interval')
+        cells = [fmt(sel.loc[iv]) if iv in sel.index else '-' for iv in table_intervals]
         mean = f'{sel.rate.mean():.1%}'.replace('%', '')  # mean over the speed conditions, no CI
         lines.append(f'| {label} | {mean} | ' + ' | '.join(cells) + ' |')
 lines += ['',
@@ -118,8 +121,9 @@ lines += ['',
           'positive onset or a negative offset effect (SODA). The SODA t-test per period counts if the '
           'onset or the offset period is significant (two tests). The combined t-test tests '
           '0.5 x onset - 0.5 x offset. The state permutation test compares the group mean with the '
-          'maximum over all lags and 99 permuted transition matrices. The mean is the mean of the rates over all '
-          'speed conditions of a method (TDLM: 4, SODA: 5), without a confidence interval.']
+          'maximum over all lags and 99 permuted transition matrices. The mean is the mean of the rates over the '
+          'four speed conditions (132-612 ms), without a confidence interval. The 2148 ms condition (SODA only) '
+          'is in the csv file.']
 with open(out_md, 'w') as f:
     f.write('\n'.join(lines) + '\n')
 print(f'Saved {out_md}')
@@ -129,7 +133,7 @@ print('\n'.join(lines[4:]))
 #%% figure: grouped bars, the test is the group, the speed condition the bar
 
 # the figure leaves out the 2148 ms condition (SODA only) and the state permutation test (TDLM),
-# the table above keeps all of them. The mean bar is the mean over the speed conditions in the figure.
+# the table above keeps the state permutation test. The mean bar is the mean over the speed conditions in the figure.
 plot_intervals = [iv for iv in intervals if iv != 2048]
 plot_tests = {modality: {m: l for m, l in labels.items() if m != 'stateperm'}
               for modality, labels in tests.items()}

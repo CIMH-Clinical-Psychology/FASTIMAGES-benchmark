@@ -54,7 +54,6 @@ def train_stacked(clf, train_x, train_y):
 def predict_across_time(clf, test_x):
     return np.transpose([clf.predict(test_x[:, :, t]) for t in range(test_x.shape[-1])])
 
-stop
 #%% training across various time ranges
 
 

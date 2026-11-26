@@ -9,7 +9,7 @@ We let 70 participants (30 MEG / 40 fMRI) view [fast sequences of five images](h
 The repository contains two things:
 
 1. Simple per-trial probability time series and examples for benchmarking sequence-detection algorithms (`/examples` and `/sequence_predictions`).
-2. The full code to reproduce the publication *"FASTIMAGES: Validating replay detection methods in human neuroimaging using a combined MEG and fMRI dataset"* (`/code`).
+2. The full code to reproduce the publication *"FASTIMAGES: Benchmarking replay detection methods in human neuroimaging using a combined MEG and fMRI dataset"* (`/code`).
 
 <video src="https://github.com/user-attachments/assets/b7301d15-ccd7-4406-918b-016d4c8b6894" controls="controls" width="200">
 </video>
@@ -31,7 +31,7 @@ Then look at the two stand-alone scripts in [`examples/`](examples/):
 - [`examples/visualize_sequences.py`](examples/visualize_sequences.py) — recreates the per-position probability plot for MEG and fMRI directly from the HDF5 files.
 - [`examples/run_tdlm_soda.py`](examples/run_tdlm_soda.py) — runs **TDLM** on the MEG probabilities and **SODA** on the fMRI probabilities and plots the group-level curves.
 
-The HDF5 schema (probability arrays, sequence labels, file attributes, plus load snippets for Python / R / MATLAB / Julia) is documented in [`sequence_predictions/README.md`](sequence_predictions/README.md).
+The HDF5 schema (probability arrays, sequence labels, file attributes, plus load snippets for Python / R / MATLAB / Julia) is documented in [`sequence_predictions/README.md`](sequence_predictions/README.md). The files are made by `code/scripts/0_extract_trial_probas.py` (needs the data and the classifiers of Phase 1 below; `--modality MEG` or `fMRI` exports only one modality).
 
 ## Reproduce FASTIMAGES
 
@@ -64,14 +64,9 @@ The steps below regenerate the figures and the published probabilities from raw 
    pip install -r requirements.txt
    ```
 
-   If you also want to run the example scripts that depend on third-party algorithms, install them too:
+   `requirements.txt` also installs the two sequence detection methods: TDLM (`tdlm-python`) and SODA (`SODA-Python`, pinned to the commit used for the paper).
 
-   ```bash
-   pip install tdlm-python==0.5.3
-   pip install git+https://github.com/skjerns/SODA-Python/ 
-   ```
-
-3. **Download the MEG BIDS dataset** (~27 GB; includes preprocessed `derivatives/`):
+3. **Download the MEG BIDS dataset** (~27 GB; includes preprocessed `derivatives/`; DOI [10.12751/g-node.glw982](https://doi.org/10.12751/g-node.glw982)):
 
    ```bash
    gin get skjerns/FASTIMAGES-MEG-bids
@@ -81,7 +76,7 @@ The steps below regenerate the figures and the published probabilities from raw 
 
    See the [FASTIMAGES-MEG-bids README](https://gin.g-node.org/skjerns/FASTIMAGES-MEG-bids) for alternatives (DataLad, selective download) and for re-running the preprocessing.
 
-4. **Download the combined 3T fMRI BIDS + decoding dataset** ([`FASTIMAGES-3T-bids`](https://gin.g-node.org/skjerns/FASTIMAGES-3T-bids), ~550 MB):
+4. **Download the combined 3T fMRI BIDS + decoding dataset** ([`FASTIMAGES-3T-bids`](https://gin.g-node.org/skjerns/FASTIMAGES-3T-bids), ~550 MB; DOI [10.12751/g-node.2ycp4w](https://doi.org/10.12751/g-node.2ycp4w)):
 
    ```bash
    gin get skjerns/FASTIMAGES-3T-bids
@@ -123,8 +118,23 @@ python 1b_run_soda_fmri.py                    # SODA on fMRI
 python 2a_run_soda_meg.py                     # SODA on MEG (cross-method)
 python 2b_run_tdlm_fmri.py                    # TDLM on fMRI (cross-method)
 
-python 4_compare_tdlm_soda.py                 # side-by-side effect-size comparison
+python 4_compare_tdlm_soda.py                 # effect sizes and power of TDLM vs SODA (Figure 9A-B)
+python 7_supplement_classifier_correlation.py # classifier weights and their spatial correlation (Supplement Figure 5)
+python zscore/1a_run_tdlm_meg_zscore.py       # TDLM on MEG with z-scored sequenceness (Supplement Figure 10)
 ```
+
+**False positives on the resting state** (`code/2_run_comparison/`, Figure 9E and Supplement Table 1). The TDLM part needs the classifier output on the MEG resting state first; `5a` is also available as SLURM array job (`5a_tdlm_FA_prepare_rest.sbatch`):
+
+```bash
+python 5a_tdlm_FA_prepare_rest.py                       # TDLM betas on the pre-task resting state (all participants, or --subjects 01,02)
+python 5a_tdlm_FA_prepare_rest.py --collect             # collect them into one file
+python 5b_tdlm_FA_analysis.py                           # TDLM false positives (1000 draws of resting-state windows)
+python 6a_soda_FA_prepare_rest.py                       # SODA slopes on the fMRI resting state
+python 6b_soda_FA_analysis.py                           # SODA false positives
+python 9_false_positive_overview.py                     # table and figure of all false positive rates
+```
+
+**Explainer figures and simulations** (`code/3_helpers/`): `1_SODA_visualization.py`, `2_TDLM_visualization.py`, `3_SODA_explainer.py` and `4_SODA_TDLM_gist.py` make the method explainers and the examples of Figure 6. `5_TDLM_trial_length.py` shows how sequenceness depends on the input length (Supplement Figure 17).
 
 **Power analyses** (`code/2_run_comparison/3a_*`, `3b_*`): these are heavier and need to be **run separately**, typically as SLURM array jobs — see `3_submit_power_analysis.sh`. Each method (TDLM / SODA) has three statistical-test variants (`signflip`, `cluster`, `ttest`) plus a corresponding `*_plot.py` to render the curves.
 
@@ -139,6 +149,8 @@ for ns in $(seq 2 80); do python 3b_soda_power_analysis_cluster.py  --n_samples 
 ```
 
 For an interactive run you can lower `--n_draws` from the default 1000 to e.g. 200 — the contour shapes are still informative and each call drops to ~30 s.
+
+> **SLURM scripts:** the `*.sbatch` files contain the settings of our cluster (log paths, a setup script that loads the Python environment). Adapt the `#SBATCH --output/--error` lines, the `source ...` line and the `PYTHON=` path before you submit them.
 
 ## Preprocessing
 

@@ -21,7 +21,8 @@ Each subject file contains the following datasets (all gzip compressed):
     subject       : 'sub-XX'
     categories    : ['face','house','cat','shoe','chair']  (column order of probas)
     sfreq         : 100              (MEG only, Hz)
-    tmin, tmax    : seconds          (MEG only, relative to text cue)
+    tmin, tmax    : seconds          (MEG only, relative to text cue; the
+                                      first image is at 3.3 s = sample 20)
     tr_duration   : 1.25             (fMRI only, seconds)
     n_trs         : 13               (fMRI only)
     description   : free-text description of the time axis
@@ -39,6 +40,8 @@ Load with (Python):
 import sys; sys.path.append('..')
 
 import os
+import argparse
+import inspect
 import h5py
 import numpy as np
 from tqdm import tqdm
@@ -58,8 +61,18 @@ OUT_DIR_FMRI = os.path.join(REPO_ROOT, 'sequence_predictions', 'fMRI')
 os.makedirs(OUT_DIR_MEG, exist_ok=True)
 os.makedirs(OUT_DIR_FMRI, exist_ok=True)
 
-# gzip compression options — universal across HDF5 readers
-H5_KW = dict(compression='gzip', compression_opts=4)
+# which modality to export (the fMRI probabilities do not depend on the MEG
+# pipeline, so they only need to be exported again if their source changes)
+parser = argparse.ArgumentParser()
+parser.add_argument('--modality', choices=['MEG', 'fMRI', 'both'], default='both')
+args, _ = parser.parse_known_args()
+RUN_MEG = args.modality in ('MEG', 'both')
+RUN_FMRI = args.modality in ('fMRI', 'both')
+
+# gzip compression options — universal across HDF5 readers.
+# track_times=False: no creation time in the file, so identical data give
+# identical files (no spurious git changes when re-exporting)
+H5_KW = dict(compression='gzip', compression_opts=4, track_times=False)
 # h5py needs explicit variable-length-string dtype for fixed string arrays
 STR_DTYPE = h5py.string_dtype(encoding='utf-8')
 
@@ -77,18 +90,20 @@ def _write_subject(path, probas, sequences, sequence_labels, intervals,
         for k, v in attrs.items():
             f.attrs[k] = v
 
-asdf
 #%% MEG: extract per-trial probability matrices
 
-MEG_SFREQ = 100  # Hz, 1 timepoint = 10 ms
-MEG_TMIN = 3.1
-MEG_TMAX = 3 + (0.512 + 0.1) * 5
+# same epochs as the TDLM analysis (1a_run_tdlm_meg.py): the defaults of
+# bids_utils.load_fast_sequences, i.e. 3.1 s to 7.36 s after the text cue at
+# 100 Hz (427 samples). The first image is at 3.3 s (sample 20).
+_defaults = inspect.signature(bids_utils.load_fast_sequences).parameters
+MEG_SFREQ = _defaults['sfreq'].default  # Hz, 1 timepoint = 10 ms
+MEG_TMIN = _defaults['tmin'].default
+MEG_TMAX = _defaults['tmax'].default
 
-for subject in tqdm(subjects_MEG, desc='MEG: extracting probas'):
+for subject in (tqdm(subjects_MEG, desc='MEG: extracting probas') if RUN_MEG else []):
 
     # mean classifier (matches 1a_run_tdlm_meg.py)
     clf = bids_utils.load_latest_classifier(subject, which='mean')
-    asd
     # data_x: (n_trials, n_channels, n_timepoints); beh: list of per-trial DataFrames
     data_x, _, beh = bids_utils.load_fast_sequences(subject, intervals=intervals_MEG)
 
@@ -110,13 +125,13 @@ for subject in tqdm(subjects_MEG, desc='MEG: extracting probas'):
             'subject': f'sub-{subject}',
             'categories': list(settings.categories),
             'sfreq': MEG_SFREQ,
-            'tmin': MEG_TMIN,
-            'tmax': MEG_TMAX,
+            'tmin': round(float(MEG_TMIN), 3),
+            'tmax': round(float(MEG_TMAX), 3),
             'description': ('Per-trial classifier probabilities from MEG '
                             'fast-sequence trials. Probability columns follow '
                             'the `categories` attribute. Time axis: tmin..tmax '
                             'at sfreq Hz, aligned to the text cue (first '
-                            'sequence image starts at 3.3 s).'),
+                            'sequence image starts at 3.3 s, i.e. sample 20).'),
         })
 
 
@@ -125,7 +140,7 @@ for subject in tqdm(subjects_MEG, desc='MEG: extracting probas'):
 FMRI_TR = settings.tr_duration  # 1.25 s
 FMRI_N_TRS = 13
 
-for subject in tqdm(subjects_3T, desc='fMRI: extracting probas'):
+for subject in (tqdm(subjects_3T, desc='fMRI: extracting probas') if RUN_FMRI else []):
 
     try:
         df_seq = bids_utils.load_decoding_seq_3T(subject, test_set='test-seq_long')

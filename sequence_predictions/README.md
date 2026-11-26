@@ -3,7 +3,10 @@
 Per-trial classifier probabilities for the **fast-sequence trials** of the FASTIMAGES benchmark dataset:
 
 - **MEG** — 30 subjects, 4 inter-stimulus intervals (32, 64, 128, 512 ms),
-  100 Hz time axis, 5 image classes.
+  100 Hz time axis, 5 image classes. Computed from the published 250 Hz
+  [FASTIMAGES-MEG-bids](https://doi.org/10.12751/g-node.glw982) data with the
+  classifiers of the paper (L1 logistic regression, C = 9, trained at 160 ms
+  after image onset), using `code/scripts/0_extract_trial_probas.py`.
 - **fMRI (3T)** — up to 40 subjects, 5 inter-stimulus intervals (32, 64, 128,
   512, 2048 ms), 13 TRs (1.25 s each) per trial, 5 image classes.
 
@@ -54,9 +57,12 @@ File-level attributes (`f.attrs`):
 
 ### Time axis conventions
 
-- **MEG**: epochs start `tmin = 3.1 s` after the text cue, i.e. **200 ms
-  before** the onset of the first sequence image. With `sfreq = 100 Hz` the
-  k-th sample corresponds to `−200 + 10·k` ms relative to the first image.
+- **MEG**: epochs run from `tmin = 3.1 s` to `tmax = 7.36 s` after the text
+  cue (427 samples). The first sequence image appears 3.3 s after the cue, so
+  the epochs start **200 ms before** it (sample 20 = first image). With
+  `sfreq = 100 Hz` the k-th sample corresponds to `−200 + 10·k` ms relative to
+  the first image. The epochs end 1 s after the last image of the slowest
+  sequences; no other stimulus appears before `tmax`.
 - **fMRI**: the 13 TRs are aligned to the sequence onset and ordered by time
   (TR index 1 = the TR containing or immediately after sequence onset).
 
@@ -68,11 +74,18 @@ attribute, i.e. column 0 = `'face'`, 1 = `'house'`, 2 = `'cat'`,
 
 ### Normalization
 
-The probabilities are raw classifier outputs (rows sum to 1). The reference
-analyses (Wittkuhn 2021) divide each class column by its mean across time
-per trial — `proba / proba.mean(axis=0)` — to remove class bias before
-running TDLM/SODA. Apply this yourself if you want to reproduce those
-results.
+The probabilities are raw classifier outputs. The MEG classifiers are
+separate one-vs-rest models, so the five probabilities of a time point do not
+sum to 1. The paper's analyses divide each class column by its mean
+(`proba / proba.mean(axis=0)`) to remove class bias before running TDLM/SODA,
+as in Wittkuhn & Schuck (2021). Apply this yourself if you want to reproduce
+those results.
+
+For TDLM on the MEG, the paper analyses only the window from the first image
+until the five images were shown plus the maximum lag, and normalizes within
+this window: with `max_lag = int((ISI/10 + 10) * 1.5)` samples and
+`length = (ISI + 100) * 5 // 10 + max_lag`, the window is
+`probas[trial, 20:20 + length]`. See `examples/run_tdlm_soda.py`.
 
 ---
 
