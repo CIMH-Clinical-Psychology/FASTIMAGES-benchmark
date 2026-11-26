@@ -67,8 +67,14 @@ for subject in tqdm(layout.subjects):
 
     for proba, df_trial in zip(probas, beh, strict=True):
         interval = df_trial.interval_time.values[0]
-        proba = eval(normalization)(proba)
-        slopes[interval] += [soda.compute_slopes(proba)]
+        # analysis window: from 200 ms before the first image to the end of the sequence
+        length = np.round(((interval+100)*5 + 200)/10).astype(int)
+        assert len(proba) >= length, \
+            f'{interval=}: trial has {len(proba)} samples, SODA needs {length}'
+        # normalize per class within the analysis window
+        proba = eval(normalization)(proba[:length])
+        # columns are the classes 0-4, the sequence order differs between trials
+        slopes[interval] += [soda.compute_slopes(proba, order=df_trial.trigger.values.astype(int))]
 
     df_subj = pd.DataFrame()
     timepoint = np.hstack([np.arange(data_x.shape[-1])*10]*5)-200
@@ -143,8 +149,10 @@ for i, (interval, df_isi) in enumerate(df_meg.groupby('interval')):
     length = lengths[i]
     df_isi = df_isi.groupby(['timepoint', 'subject', 'position']).mean().reset_index()
     df_isi = df_isi[df_isi.timepoint<length*10]
+    df_isi['position'] = df_isi['position'] + 1  # serial positions 1-5, as in Figure 3B
     sns.lineplot(df_isi, x='timepoint', y='proba', hue='position', ax=ax,
                  palette=settings.palette_wittkuhn1)
+    ax.set_xlabel('timepoint (ms)')
     ax.vlines(np.arange(5)* (100+interval), *ax.get_ylim(),
               linewidth=1, color='black', alpha=0.3, label='image onset')
     ax.get_legend().remove()
@@ -157,6 +165,7 @@ for i, (interval, df_isi) in enumerate(df.groupby('interval')):
     ax.set(title='')#f'{settings.format_interval(interval)} ms')
     df_isi = df_isi.groupby(['timepoint', 'subject']).mean()
     sns.lineplot(df_isi, x='timepoint', y='slope', ax=ax, label='slope')
+    ax.set_xlabel('timepoint (ms)')
     ax.vlines(np.arange(5)* (100+interval), *ax.get_ylim(),
               linewidth=1, color='black', alpha=0.3, label='image onset')
     ax.get_legend().remove()
@@ -176,23 +185,21 @@ for ax in list(axs.values())[5:8]:
     ax.set_yticklabels([])
 
 
-# figure-level legends at the top, next to title
-upper_ax = list(axs.values())[0]
-upper_handles, upper_labels = upper_ax.get_legend_handles_labels()
-leg1 = fig.legend(upper_handles, upper_labels, title='position', ncol=3,
-                   loc='upper right', bbox_to_anchor=(0.99, 0.99), frameon=True)
-
-lower_ax = list(axs.values())[4]
-lower_handles, lower_labels = lower_ax.get_legend_handles_labels()
-# place second legend below the first, using the first legend's bbox
-fig.canvas.draw()
-leg1_bbox = leg1.get_window_extent().transformed(fig.transFigure.inverted())
-fig.legend(lower_handles, lower_labels, ncol=2,
-           loc='upper right', bbox_to_anchor=(0.99, leg1_bbox.y0), frameon=True)
+# legends above the axes, side by side (they covered the title of the 612 ms
+# panel before): the serial positions, then the slope and the image onsets
+fig.tight_layout(rect=[0, 0, 1, 0.88])
+upper_handles, upper_labels = list(axs.values())[0].get_legend_handles_labels()
+lower_handles, lower_labels = list(axs.values())[4].get_legend_handles_labels()
+positions = [(h, l) for h, l in zip(upper_handles, upper_labels) if l != 'image onset']
+others = list(zip(lower_handles, lower_labels))  # slope, image onset
+fig.legend(*zip(*positions), title='serial position', ncol=len(positions), loc='lower right',
+           bbox_to_anchor=(0.6, 0.89), frameon=False)
+fig.legend(*zip(*others), ncol=len(others), loc='lower left',
+           bbox_to_anchor=(0.62, 0.89), frameon=False)
 
 # fig.suptitle(f'SODA on MEG', x=0.5, y=1.01)
-fig.tight_layout(rect=[0, 0, 1, 0.96])
-savefig(fig, settings.plot_dir + f'/figures/soda_on_meg.png', tight=False)
+# bbox_inches='tight' keeps the legends right of the axes in the saved image
+savefig(fig, settings.plot_dir + f'/figures/soda_on_meg.png', tight=False, bbox_inches='tight')
 
 
 #%% SODA with gaussian smooth
@@ -216,6 +223,7 @@ for subject in tqdm(layout.subjects):
     probas = clf.predict_proba(data_x.transpose(0, 2, 1).reshape([-1, data_x.shape[1]])).reshape([data_x.shape[0], data_x.shape[-1], -1])
 
     # add raw and smoothed to dataframe
+    timepoint = np.arange(probas.shape[1])*10 - 200  # the whole epoch, from 200 ms before the first image
     df_subj = pd.DataFrame()
     for p, x in zip(probas, beh, strict=True):
         for i, norm in enumerate([normalization, lambda x:x]):
@@ -260,7 +268,8 @@ for subject in tqdm(layout.subjects):
     for proba, df_trial in zip(probas_smooth, beh, strict=True):
         interval = df_trial.interval_time.values[0]
         proba = eval(normalization)(proba)
-        slopes[interval] += [soda.compute_slopes(proba)]
+        # columns are the classes 0-4, the sequence order differs between trials
+        slopes[interval] += [soda.compute_slopes(proba, order=df_trial.trigger.values.astype(int))]
 
     for i, (interval, slope) in enumerate(slopes.items()):
         slope = np.array(slope)

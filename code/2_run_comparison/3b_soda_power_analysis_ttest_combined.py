@@ -8,7 +8,9 @@ Create power contour plots for SODA as a function of trial numbers and sample si
 Uses ttest_1samp on the COMBINED onset/offset metric:
     combined = 0.5 * mean(slope at onset TRs) + 0.5 * (-mean(slope at offset TRs))
 The offset is sign-flipped so a positive combined value reflects evidence for
-sequential structure in both phases simultaneously.
+sequential structure in both phases simultaneously. The t-test is one-sided
+(H1: combined > 0). Until 2026-11-24 it was two-sided (any sign counted), and
+each draw also had a false positive check (column `falsepos`), which was removed.
 
 Cluster usage (one job per n_samples value, iterates over all n_trials internally):
     python 3b_soda_power_analysis_ttest_combined.py --max_trials 64 --n_samples 15
@@ -53,7 +55,7 @@ def bootstrap(combined, n_trials, n_samples, n_draws=1000):
 
     For each draw: sample n_samples participants (with replacement),
     then for each sampled participant sample n_trials trials (with replacement),
-    average to get one value per participant, run ttest_1samp.
+    average to get one value per participant, run a one-sided ttest_1samp (> 0).
 
     Parameters
     ----------
@@ -79,14 +81,9 @@ def bootstrap(combined, n_trials, n_samples, n_draws=1000):
     subj_idx = rng.integers(0, n_subj, (n_draws, n_samples))
     trial_idx = rng.integers(0, n_trials_orig, (n_draws, n_samples, n_trials))
 
-    ps = []
-    for draw in range(n_draws):
-        sampled = np.array([combined[subj_idx[draw, s],
-                                     trial_idx[draw, s]].mean()
-                            for s in range(n_samples)])
-        _, p = ttest_1samp(sampled, 0)
-        ps.append(p)
-    return np.array(ps)
+    # for each sampled participant, average over sampled trials, [n_draws, n_samples]
+    sampled = combined[subj_idx[:, :, None], trial_idx].mean(-1)
+    return ttest_1samp(sampled, 0, axis=1, alternative='greater').pvalue
 
 
 def run_power_contour(max_trials, n_samples, n_draws=1000, overwrite=False):
@@ -123,16 +120,15 @@ def run_power_contour(max_trials, n_samples, n_draws=1000, overwrite=False):
         slopes_off = df_off.slope.values.reshape([n_subj, -1])
         combined = 0.5 * slopes_on + 0.5 * (-slopes_off)
 
-        ps = pool(delayed(bootstrap)(combined, nt, n_samples, n_draws=n_draws)
-                  for nt in tqdm(trial_numbers))
-        ps = np.array(ps)  # [n_trial_sizes, n_draws]
+        ps = np.array(pool(delayed(bootstrap)(combined, nt, n_samples, n_draws=n_draws)
+                           for nt in tqdm(trial_numbers)))  # [n_trial_sizes, n_draws]
         power = (ps < 0.05).mean(-1)
 
         df_tmp = pd.DataFrame({'n_trials': trial_numbers, 'n_samples': n_samples,
                                'interval': iv, 'period': 'combined', 'power': power})
         df = pd.concat([df, df_tmp], ignore_index=True)
 
-    df.attrs['method'] = 'scipy.stats.ttest_1samp on combined metric'
+    df.attrs['method'] = 'scipy.stats.ttest_1samp on combined metric, one-sided (greater)'
     df.attrs['overwrite'] = overwrite
     df.attrs['n_draws'] = n_draws
     df.attrs['max_trials'] = max_trials

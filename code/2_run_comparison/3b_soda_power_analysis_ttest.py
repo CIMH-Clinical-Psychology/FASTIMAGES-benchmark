@@ -6,7 +6,11 @@ Created on Tue Mar 17 2026
 Create power contour plots for SODA as a function of trial numbers and sample size.
 
 Uses ttest_1samp on the mean slope per period (fwd and bkw assessed separately).
-For each period the mean slope across the expected TRs is tested against zero.
+For each period the mean slope across the expected TRs is tested against zero,
+one-sided in the expected direction: onset (fwd) > 0, offset (bkw) < 0.
+
+Until 2026-11-24 the t-tests were two-sided (any sign counted), and each draw
+also had a false positive check (column `falsepos`), which was removed.
 
 @author: simon.kern
 """
@@ -29,17 +33,18 @@ from settings import subjects_3T as subjects
 from settings import intervals_3T as intervals
 
 
-def bootstrap(combined, n_trials, n_samples, n_draws=1000, tqdm_loop=None):
+def bootstrap(mean_fwd, mean_bkw, n_trials, n_samples, n_draws=1000):
     """Bootstrap both participants and trials simultaneously.
 
     For each draw: sample n_samples participants (with replacement),
     then for each sampled participant sample n_trials trials (with replacement),
-    average to get one value per participant, run ttest_1samp.
+    average to get one value per participant, run a one-sided ttest_1samp per
+    period (fwd: mean > 0, bkw: mean < 0).
 
     Parameters
     ----------
-    combined : array [n_subj, n_trials_orig]
-        Mean slope in one period per subject and trial.
+    mean_fwd, mean_bkw : array [n_subj, n_trials_orig]
+        Mean slope in the fwd (onset) and bkw (offset) period per subject and trial.
     n_trials : int
         Number of trials to resample per participant.
     n_samples : int
@@ -49,28 +54,22 @@ def bootstrap(combined, n_trials, n_samples, n_draws=1000, tqdm_loop=None):
 
     Returns
     -------
-    ps : np.ndarray [n_draws]
-        p-value for each draw.
+    ps_fwd, ps_bkw : np.ndarray [n_draws]
+        p-value of each period for each draw.
     """
-    combined = np.atleast_2d(combined)
-    n_subj, n_trials_orig = combined.shape
+    n_subj, n_trials_orig = mean_fwd.shape
     seed = make_seed(n_trials, n_samples)
     rng = np.random.default_rng(seed)
 
-    # pre-draw all indices
+    # pre-draw all indices (the same draws as before)
     subj_idx = rng.integers(0, n_subj, (n_draws, n_samples))
     trial_idx = rng.integers(0, n_trials_orig, (n_draws, n_samples, n_trials))
 
-    ps = []
-    for draw in range(n_draws):
-        sampled = np.array([combined[subj_idx[draw, s],
-                                     trial_idx[draw, s]].mean()
-                            for s in range(n_samples)])
-        _, p = ttest_1samp(sampled, 0)
-        ps.append(p)
-        if tqdm_loop is not None:
-            tqdm_loop.update()
-    return np.array(ps)
+    # for each sampled participant, average over sampled trials, [n_draws, n_samples]
+    idx = (subj_idx[:, :, None], trial_idx)
+    ps_fwd = ttest_1samp(mean_fwd[idx].mean(-1), 0, axis=1, alternative='greater').pvalue
+    ps_bkw = ttest_1samp(mean_bkw[idx].mean(-1), 0, axis=1, alternative='less').pvalue
+    return ps_fwd, ps_bkw
 
 
 #%% run bootstrap power analysis with ttest
@@ -108,16 +107,22 @@ df_mean = df_slopes.groupby(['subject', 'period', 'interval', 'trial']).mean(Tru
 params = list(product(n_trials_range, n_samples_range))
 
 for iv in intervals:
+    tr_fwd = settings.exp_tr[iv]['onset']
+    tr_bkw = settings.exp_tr[iv]['offset']
     # extract mean slopes for fwd and bkw periods
+    means = {}
     for period in ['bkw', 'fwd']:
         period_slopes = {'fwd': 'onset', 'bkw': 'offset'}[period]
         df_sel = df_mean[(df_mean.interval==iv) & (df_mean.period==period_slopes)]
         df_sel = df_sel.sort_values(['subject', 'trial'])
-        slopes = df_sel.slope.values.reshape([len(subjects), -1])
-        ps = pool(delayed(bootstrap)(slopes, nt, ns, n_draws=n_draws)
-                   for nt, ns in tqdm(params))
+        means[period] = df_sel.slope.values.reshape([len(subjects), -1])
 
-        ps = np.array(ps).reshape([len(n_trials_range), len(n_samples_range), n_draws])
+    results = pool(delayed(bootstrap)(means['fwd'], means['bkw'], nt, ns, n_draws=n_draws)
+                   for nt, ns in tqdm(params))
+    shape = [len(n_trials_range), len(n_samples_range), n_draws]
+
+    for k, period in enumerate(['fwd', 'bkw']):
+        ps = np.array([r[k] for r in results]).reshape(shape)
         power = (ps < 0.05).mean(-1)
 
         df_iv = to_long_df(power, value_name='power',
@@ -127,83 +132,7 @@ for iv in intervals:
         df_iv['period'] = period
         df = pd.concat([df, df_iv])
 
+df.attrs['method'] = 'scipy.stats.ttest_1samp per period, one-sided (onset > 0, offset < 0)'
 joblib.dump(df, pkl_out.fpath)
 
-#%% plotting
-import matplotlib.pyplot as plt
-from meg_utils.plotting import savefig
-from matplotlib.lines import Line2D
-
-df_power = joblib.load(pkl_out)
-intervals_plot = df_power.interval.unique()
-
-n_iv = len(intervals_plot)
-fig, axs = plt.subplots(2, n_iv, figsize=[4 * n_iv, 8])
-
-power_levels = [0.5, 0.6, 0.7, 0.8, 0.9]
-contour_colors = ['#8b0000', '#f46d43', '#fdae61', '#d62728', '#fee08b']
-contour_widths = [1, 1, 1, 3, 1]
-
-for j, period in enumerate(['fwd', 'bkw']):
-    for i, interval in enumerate(intervals_plot):
-        ax = axs[j, i]
-        df_sel = df_power[(df_power.interval == interval) &
-                          (df_power.period == period)]
-
-        if len(df_sel) == 0:
-            ax.set_title(f'{settings.format_interval(interval)} ms, {period}\n(no data)')
-            continue
-
-        df_pivot = df_sel.pivot_table(index='n_trials', columns='n_samples',
-                                      values='power', aggfunc='mean')
-        X, Y = np.meshgrid(df_pivot.columns.values, df_pivot.index.values)
-        Z = df_pivot.values
-
-        cf = ax.contourf(X, Y, Z, levels=np.linspace(0, 1, 21), cmap='Blues')
-
-        for lvl, col, lw in zip(power_levels, contour_colors, contour_widths):
-            ax.contour(X, Y, Z, levels=[lvl], colors=[col], linewidths=lw)
-
-        ax.set_xticks(np.arange(0, 80, 10))
-        ax.set(title=f'{settings.format_interval(interval)} ms, {period}',
-               xlabel='bootstrapped sample size',
-               ylabel='bootstrapped trials per participant' if i == 0 else '')
-        legend_handles = [Line2D([], [], color=col, linewidth=lw,
-                                 label=f'{int(lvl*100)}%')
-                          for lvl, col, lw in zip(power_levels, contour_colors,
-                                                  contour_widths)]
-        ax.legend(handles=legend_handles, title='power', loc='upper right',
-                  frameon=True)
-fig.suptitle('SODA power contour: bootstrapped participants × trials (ttest)')
-
-plt.pause(0.1)
-fig.tight_layout(rect=[0, 0, 0.92, 1])
-plt.pause(0.1)
-fig.subplots_adjust(right=0.92)
-cax = fig.add_axes([0.93, 0.175, 0.015, 0.6])
-fig.colorbar(cf, cax=cax, label='power', shrink=0.5)
-savefig(fig, settings.plot_dir + '/figures/soda_power_contour_ttest.png', tight=False)
-
-#%% mean across all speed conditions
-df_mean = df_power.groupby(['n_trials', 'n_samples'])['power'].mean().reset_index()
-df_pivot = df_mean.pivot_table(index='n_trials', columns='n_samples', values='power')
-X, Y = np.meshgrid(df_pivot.columns.values, df_pivot.index.values)
-Z = df_pivot.values
-
-fig, ax = plt.subplots(1, 1, figsize=[8, 6])
-cf = ax.contourf(X, Y, Z, levels=np.linspace(0, 1, 21), cmap='Blues')
-
-for lvl, col, lw in zip(power_levels, contour_colors, contour_widths):
-    ax.contour(X, Y, Z, levels=[lvl], colors=[col], linewidths=lw)
-
-ax.set_xticks(np.arange(0, 80, 10))
-ax.set(title='',
-       xlabel='bootstrapped sample size',
-       ylabel='bootstrapped trials per participant')
-legend_handles = [Line2D([], [], color=col, linewidth=lw, label=f'{int(lvl*100)}%')
-                  for lvl, col, lw in zip(power_levels, contour_colors, contour_widths)]
-ax.legend(handles=legend_handles, title='power', loc='upper right', frameon=True)
-fig.suptitle('SODA power contour\nacross speed conditions (ttest)')
-
-fig.colorbar(cf, ax=ax, label='power')
-savefig(fig, settings.plot_dir + '/figures/soda_power_contour_ttest_mean.png', tight=False)
+# the plots of this test are made by 3b_soda_power_analysis_plot.py

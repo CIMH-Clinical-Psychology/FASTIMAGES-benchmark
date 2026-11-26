@@ -11,6 +11,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import seaborn as sns
 import soda
+import sys; sys.path.append('..')
+os.environ['NO_PRELOADING'] = '1'  # settings only for plot_dir, no BIDS layout needed
+import settings
 
 
 plt.rcParams['font.size'] = 14
@@ -81,7 +84,7 @@ probas_cont = np.array([gaussian(t_ms, mean=300 + i * 150, std=100)
 ax = axs['C1']
 for i in range(n_items):
     ax.plot(t_ms, probas_cont[:, i], c=colors[i], label=f'Item {chr(65 + i)}')
-ax.set_xlabel('Time (ms)')
+ax.set_xlabel('time (ms)')
 ax.set_ylabel('decoded probability')
 ax.set_title('Continuous probabilities')
 ax.legend(loc='upper right', fontsize=10)
@@ -90,11 +93,11 @@ slopes = soda.compute_slopes(probas_cont)
 ax = axs['C2']
 ax.plot(t_ms, slopes, color='darkred')
 ax.axhline(0, color='gray', linestyle='--', alpha=0.5)
-ax.set_xlabel('Time (ms)')
+ax.set_xlabel('time (ms)')
 ax.set_ylabel('slope (forward sequenceness)')
 ax.set_title('SODA output')
 
 
 plt.tight_layout()
-plt.savefig(f'./{fileid}_mosaic.png')
+plt.savefig(settings.plot_dir + '/figures/SODA_explainer_mosaic.png')
 plt.show()

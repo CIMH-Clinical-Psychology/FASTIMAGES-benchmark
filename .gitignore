@@ -8,6 +8,11 @@ __pycache__/
 *$py.class
 documents/
 plots_old/
+# figures are saved in plots/, never next to the code
+code/**/*.png
+code/**/*.svg
+# data exports
+*.zip
 
 # C extensions
 *.so

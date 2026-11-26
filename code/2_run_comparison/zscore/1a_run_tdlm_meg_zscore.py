@@ -4,12 +4,15 @@ Created on Tue Aug  5 11:34:57 2025
 
 Code to run TDLM (Temporally Delayed Linear Modelling) on MEG data
 
-Update revision 1
-This time WITHOUT zscoring to show the effect
+Z-scored version of ../1a_run_tdlm_meg.py: the same analysis, but the
+sequenceness of each trial is z-scored across lags (as in the published
+version). Result files get the suffix _zscore, plots are saved in
+plots/figures/zscored/ and plots/supplement/zscored/ with the suffix _zscored.
+The resting-state probabilities (input of 5a) are computed by ../1a_run_tdlm_meg.py.
 
 @author: Simon.Kern
 """
-import sys; sys.path.append('..')
+import sys; sys.path.append('../..')  # code/ (settings, bids_utils, meg_utils)
 import mne
 from tqdm import tqdm
 import pandas as pd
@@ -20,14 +23,13 @@ import numpy as np
 import seaborn as sns
 from meg_utils import plotting
 import matplotlib.pyplot as plt
-from matplotlib.ticker import AutoMinorLocator
 from meg_utils import misc
 from meg_utils.decoding import predict_proba_along
 from meg_utils.plotting import savefig, normalize_lims
 from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
 import tdlm
 from tdlm.utils import seq2tf, num2char
-from scipy.stats import pearsonr, ttest_1samp
+from scipy.stats import zscore, pearsonr, ttest_1samp
 from joblib import Parallel, delayed
 from mne_bids import BIDSPath
 import joblib
@@ -52,7 +54,20 @@ bids_base = BIDSPath(
     check=False
 )
 
-pkl_seq = bids_base.copy().update(processing='trials', suffix='sequenceness_nozscore', extension='.pkl.gz')
+pkl_seq = bids_base.copy().update(processing='trials', suffix='sequenceness_zscore', extension='.pkl.gz')
+
+
+try:
+    # tr loading precomputed results
+    res = joblib.load(pkl_seq)
+    sf_trials = res['sf_trials']
+    sb_trials = res['sb_trials']
+    sf_mean = res['sf_mean']
+    sb_mean = res['sb_mean']
+    df_seq = res['df_seq']
+except FileNotFoundError:
+    print('results not computed yet')
+
 
 #%% run TDLM calculation, save individual trial's sequenceness
 df = pd.DataFrame()
@@ -83,10 +98,6 @@ for subject in tqdm(layout.subjects, 'calculating TDLM for fastimages'):
     # loop through trials and their behaviour
     for proba, df_trial in zip(probas, beh, strict=True):
 
-        # normalize probability within trial as in Wittkuhn et al (2021)
-        # i.e. divide by mean probability per class
-        proba = eval(normalization)(proba)
-
         # transition matrix for this specific trial
         tf = seq2tf(''.join(num2char(df_trial.trigger.values)))
         interval = df_trial.interval_time.values[0]
@@ -99,12 +110,21 @@ for subject in tqdm(layout.subjects, 'calculating TDLM for fastimages'):
         # CHANGED, take same fixed max lag for all conditions
         # max_lag = 91
 
-        # only analyse the time window up to the length that the images shown
-        # else we are analysing the buffer period already.
-        # length = (interval_ms + 100ms image duration) * 5 images + mag lag
+        # only analyse the time window from the first image until the images were
+        # shown plus max_lag, else we are analysing the buffer period already.
+        # length = (interval_ms + 100ms image duration) * 5 images + max lag
+        # The epochs start 200 ms before the first image (bids_utils.load_fast_sequences),
+        # so the window starts at sample `pre` (before 2026-11 it started at sample 0).
+        pre = 20
         length = int((interval+100)*5)//10 + max_lag
+        assert proba.shape[0] >= pre + length, \
+            f'{interval=}: trial has {proba.shape[0]} samples, the TDLM window needs {pre + length}'
 
-        sf_trial, sb_trial = tdlm.compute_1step(proba[:length, :], tf, n_shuf=100,
+        # normalize probability within the analysed window as in Wittkuhn et al (2021)
+        # i.e. divide by mean probability per class
+        proba = eval(normalization)(proba[pre:pre + length])
+
+        sf_trial, sb_trial = tdlm.compute_1step(proba, tf, n_shuf=100,
                                                 max_lag=max_lag, rng=int(subject))
 
         df_subj = pd.concat([df_subj, pd.DataFrame({'sequenceness': sf_trial[0],
@@ -116,9 +136,9 @@ for subject in tqdm(layout.subjects, 'calculating TDLM for fastimages'):
                                                    'interval': int(interval),
                                                    'lag': np.arange(max_lag+1)*10})])
 
-        # NO zscoring applied
-        sf_subj[interval] += [sf_trial]
-        sb_subj[interval] += [sb_trial]
+        # zscore trial
+        sf_subj[interval] += [zscore(sf_trial, axis=-1, nan_policy='omit')]
+        sb_subj[interval] += [zscore(sb_trial, axis=-1, nan_policy='omit')]
     df_subj['subject'] = subject
     df_seq = pd.concat([df_seq, df_subj], ignore_index=True)
 
@@ -139,8 +159,8 @@ joblib.dump({'sf_trials': sf_trials,
              'sb_trials': sb_trials,
              'sf_mean': sf_mean,
              'sb_mean': sb_mean,
-             'df_seq': df_seq,
-             'info': 'No zscoring applied'}, pkl_seq.fpath)
+             'df_seq': df_seq
+             }, pkl_seq.fpath)
 
 #%% overview of mean sequenceness across intervals
 res = joblib.load(pkl_seq)
@@ -152,14 +172,14 @@ fig, ax = plt.subplots(1, 1, figsize=[8, 4])
 sns.lineplot(df_mean[df_mean.direction=='forward'], x='lag', y='sequenceness', hue='interval',
              palette=settings.palette_wittkuhn2, ax=ax)
 ax.axhline(0, linestyle='--', c='black', alpha=0.3)
-ax.set(title='Sequenceness at different interval speeds (no zscoring)')
-ax.set_ylabel('Sequenceness')
+ax.set(title='Sequenceness at different interval speeds')
+ax.set_ylabel('sequenceness')
 ax.set_xticks(np.arange(0, 900, 100))
 ax.set_xticks(np.arange(0, 900, 50), minor=True)
 handles, labels = ax.get_legend_handles_labels()
 ax.legend(handles, [f'{settings.format_interval(l)} ms' for l in labels],
           title='sequence speed')
-savefig(fig, settings.plot_dir + '/figures/TDLM_sequenceness_MEG_nozscore.png')
+savefig(fig, settings.plot_dir + '/figures/zscored/TDLM_sequenceness_MEG_zscored.png')
 
 #%% group-level: sequenceness
 res = joblib.load(pkl_seq)
@@ -204,7 +224,7 @@ for i, interval in enumerate(intervals):
     for label in ax.get_xticklabels():
         label.set_rotation(45)
 
-    ax.set_ylabel('' if i>0 else 'Sequenceness\n(raw)')
+    ax.set_ylabel('' if i>0 else 'sequenceness\n(z-scored)')
 
     ax.set_title(f'{settings.format_interval(interval)} ms')
     # fig.suptitle('TDLM on MEG\nSequenceness during fast sequence presentation')
@@ -265,7 +285,7 @@ fig.legend(by_label.values(), by_label.keys(), loc="upper right", bbox_to_anchor
 # fig.tight_layout()
 # the figure is created with dpi=80, at which the minus signs of the tick labels
 # are only 1 px thin and vanish when the image is scaled down, so save in high res
-savefig(fig, f'{settings.plot_dir}/figures/fast_images_sequenceness_all_nozscore.png', dpi=300)
+savefig(fig, f'{settings.plot_dir}/figures/zscored/fast_images_sequenceness_all_zscored.png', dpi=300)
 
 
 
@@ -282,7 +302,7 @@ df_seq = res['df_seq']
 
 # heatmap
 
-# color limits from the plotted participant means (df_seq holds single trials),
+# color limits from the plotted participant means (df_seq holds raw single trials),
 # symmetric around 0 and the same for all panels and both directions
 vmax = np.nanquantile(np.abs(np.concatenate([s[iv][:, 0, 1:].ravel() for s in [sf_mean, sb_mean]
                                              for iv in intervals])), 0.999)
@@ -330,13 +350,13 @@ for direction, s_mean, dir_label in [('fwd', sf_mean, 'Forward'),
         ax.set_xticks(x_positions[major_mask])
         ax.set_xticklabels(lags[major_mask], rotation=0)
 
-    fig.suptitle(f'{dir_label} sequenceness across participants (no zscore)')
-    savefig(fig, f'{settings.plot_dir}/figures/sequenceness_heatmap_subjects_{direction}_mosaic_nozscore.png')
+    fig.suptitle(f'{dir_label} sequenceness (z-scored)')
+    savefig(fig, f'{settings.plot_dir}/figures/zscored/sequenceness_heatmap_subjects_{direction}_mosaic_zscored.png')
 
     # separate colorbar figure
 fig_cb, ax_cb = plt.subplots(figsize=[0.1, 8])
 fig_cb.colorbar(axs[-1].collections[0], cax=ax_cb)
-savefig(fig_cb, f'{settings.plot_dir}/figures/sequenceness_heatmap_subjects_cbar_nozscore.png')
+savefig(fig_cb, f'{settings.plot_dir}/figures/zscored/sequenceness_heatmap_subjects_cbar_zscored.png')
 
 
 
@@ -363,12 +383,13 @@ for i, (interval, sf) in enumerate(sf_trials.items()):
 
     mean_seq = peak_seq.mean(axis=1)  # [n_subj]
 
-    # signflip test per participant using their trial-level sequenceness
-    pvals_subj = []
-    for j in range(len(subjects)):
-        sf_subj = sf[j, :, 0, :]  # [n_trials, n_lags]
-        p, _, _ = tdlm.signflit_test(sf_subj, rng=j)
-        pvals_subj.append(p)
+    # t-test per participant: sequenceness at the expected lag (+-10 ms) of the
+    # trials against 0, significant if p < 0.05 and positive (decision of
+    # 2026-11-23, before: tdlm.signflit_test on all lags)
+    t_subj, p_subj = ttest_1samp(peak_seq, 0, axis=1)
+    pvals_subj = [p if t > 0 else 1.0 for t, p in zip(t_subj, p_subj)]
+    print(f'{settings.format_interval(interval)} ms: {np.mean(np.array(pvals_subj) < 0.05):.0%} '
+          'of the participants with significant sequenceness (t-test)')
 
     # sort subjects ascending by mean sequenceness
     sort_idx = np.argsort(mean_seq)
@@ -389,10 +410,9 @@ for i, (interval, sf) in enumerate(sf_trials.items()):
     for j, (subj, mean_val) in enumerate(zip(subjects_sorted, mean_seq_sorted)):
         ax.scatter(j, mean_val, marker='D', s=40, color='black', zorder=5)
     ax.set_xticklabels(ax.get_xticklabels(), rotation=90)
-    # fixed minor ticks would extend the y-axis of the raw values, use automatic ones
-    ax.yaxis.set_minor_locator(AutoMinorLocator())
+    ax.set_yticks(np.arange(-2, 2, 0.25), minor=True)
     ax.axhline(0, linestyle='--', c='black')
-    ax.set(title=f'{settings.format_interval(interval)} ms\n', ylabel='mean sequenceness (raw) at expected lag')
+    ax.set(title=f'{settings.format_interval(interval)} ms\n', ylabel='mean sequenceness at expected lag')
 
     # annotate significant participants with a star below their column
     y_bottom, y_top = ax.get_ylim()
@@ -436,7 +456,7 @@ cbar_ax2 = fig.add_axes([0.91, 0.08, 0.015, 0.35])
 sm2 = plt.cm.ScalarMappable(cmap=acc_cmap, norm=acc_norm)
 fig.colorbar(sm2, cax=cbar_ax2, label='decoding accuracy')
 
-savefig(fig, settings.plot_dir + '/figures/sequenceness_trial_level_nozscore.png', tight=False)
+savefig(fig, settings.plot_dir + '/figures/zscored/sequenceness_trial_level_zscored.png', tight=False)
 
 
 
@@ -451,6 +471,8 @@ df_responses = bids_utils.load_responses_sequence_MEG()
 dec_acc = np.array([bids_utils.get_decoding_accuracy_MEG(s) for s in subjects])
 
 fig, axs = plt.subplots(2, 4, figsize=[18, 8],  sharey=True)
+
+from scipy.stats import pearsonr
 
 all_mean_seq = []  # collect per-interval mean_seq to average across conditions
 
@@ -485,8 +507,8 @@ for i, (interval, sf) in enumerate(sf_mean.items()):
     ax.set(title=f'{settings.format_interval(interval)} ms')
     ax.set_ylabel('sequenceness at expected lag' if i ==0 else '')
 
-fig.suptitle('Sequenceness correlations with decoding and behavioral accuracy (raw)')
-savefig(fig, settings.plot_dir + '/supplement/sequenceness_correlations_nozscore.png')
+fig.suptitle('Sequenceness correlations with decoding and behavioral accuracy (z-scored)')
+savefig(fig, settings.plot_dir + '/supplement/zscored/sequenceness_correlations_zscored.png')
 
 
 #%% mean sequenceness across conditions: correlate with decoding and behaviour
@@ -504,7 +526,7 @@ sns.regplot(data=df_dec, x='decoding accuracy', y='mean sequenceness',
             line_kws={'alpha': 0.7}, ax=ax)
 ax.text(0.5, 0.95, f'r={r:.2f}, p={p:.3f}', transform=ax.transAxes,
         va='top', ha='center', fontsize=12)
-ax.yaxis.set_minor_locator(AutoMinorLocator())
+ax.set_yticks(np.arange(0, 9, 1)/10, minor=True)
 ax.set_xticks(np.arange(8, 20, 2)/20)
 ax.set_xticks(np.arange(8, 20, 1)/20, minor=True)
 ax.set(title='decoding accuracy', ylabel='mean sequenceness\nat expected time lag')
@@ -521,11 +543,63 @@ sns.regplot(data=df_beh, x='behavioral accuracy', y='mean sequenceness',
 ax.text(0.5, 0.95, f'r={r:.2f}, p={p:.3f}', transform=ax.transAxes,
         va='top', ha='center', fontsize=12)
 ax.set_ylabel('')
-ax.yaxis.set_minor_locator(AutoMinorLocator())
+ax.set_yticks(np.arange(0, 9, 1)/10, minor=True)
 # ax.set_xticks(np.arange(16, 40, 2)/20)
 # ax.set_xticks(np.arange(8, 20, 1)/20, minor=True)
 ax.set(title='behavioural accuracy')
 
 # fig.suptitle('Mean sequenceness across conditions vs decoding and behavioral accuracy')
 fig.tight_layout()
-savefig(fig, settings.plot_dir + '/figures/sequenceness_correlations_mean_nozscore.png')
+savefig(fig, settings.plot_dir + '/figures/zscored/sequenceness_correlations_mean_zscored.png')
+
+#%% supplement: trial-level: sequenceness vs reaction time
+from scipy.stats import zscore, pearsonr
+
+res = joblib.load(pkl_seq)
+sf_trials = res['sf_trials']
+
+df_responses = bids_utils.load_responses_sequence_MEG()
+
+df_rt = pd.DataFrame()
+
+
+for interval, sf in sf_trials.items():
+    expected_lag = settings.exp_lag[interval]
+    peak_seq = sf[:, :, 0, expected_lag-1:expected_lag+2].mean(-1)  # [n_subj, n_trials]
+
+    for s_idx, subject in enumerate(subjects):
+        df_subj = df_responses[(df_responses.subject == subject[-2:]) &
+                               (df_responses.interval_time == interval)].reset_index(drop=True)
+        n_trials = min(len(df_subj), peak_seq.shape[1])
+        df_subj.rt = zscore(df_subj.rt)
+        df_tmp = pd.DataFrame({
+            'sequenceness': peak_seq[s_idx, :n_trials],
+            'rt': df_subj.rt.values[:n_trials],
+            'correct': df_subj.accuracy.values[:n_trials].astype(bool),
+            'subject': subject,
+            'interval': interval,
+        })
+        df_rt = pd.concat([df_rt, df_tmp], ignore_index=True)
+
+# only use correct trials — RT on incorrect trials reflects a different process
+df_rt_correct = df_rt[df_rt.correct]
+
+fig, axs = plt.subplots(1, 4, figsize=[16, 4])
+
+for i, interval in enumerate(sf_trials):
+    df_sel = df_rt_correct[df_rt_correct.interval == interval].dropna(subset=['rt'])
+    ax = axs[i]
+
+    sns.regplot(data=df_sel, x='rt', y='sequenceness',
+                scatter_kws={'color': 'steelblue', 'alpha': 0.3, 's': 10},
+                line_kws={'color': 'red', 'alpha': 0.8}, ax=ax)
+
+    r, p = pearsonr(df_sel['rt'], df_sel['sequenceness'])
+    ax.text(0.05, 0.97, f'r={r:.2f}, p={p:.3f}', transform=ax.transAxes,
+            va='top', ha='left', fontsize=9)
+    ax.axhline(0, linestyle='--', c='black', alpha=0.4)
+    ax.set(title=f'{settings.format_interval(interval)} ms', xlabel='reaction time (s)', ylabel='peak sequenceness')
+
+sns.despine()
+fig.suptitle('Sequenceness vs reaction time (correct trials only)')
+savefig(fig, settings.plot_dir + '/supplement/zscored/sequenceness_vs_rt_zscored.png')

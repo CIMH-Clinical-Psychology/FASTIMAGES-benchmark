@@ -10,6 +10,10 @@ sign-flipped so both fwd and bkw are tested for positive effects simultaneously.
 A draw is counted as significant only if a cluster overlaps with the expected
 fwd or bkw TR window. Power is reported separately for each period.
 
+Until 2026-11-24 each draw also had a false positive check (column `falsepos`:
+a significant cluster that overlaps neither period). It was removed, the test
+itself is unchanged (one-sided, tail=1).
+
 Cluster usage (one job per n_samples value, iterates over all n_trials internally):
     python 3b_soda_power_analysis_cluster.py --max_trials 32 --n_samples 15
 

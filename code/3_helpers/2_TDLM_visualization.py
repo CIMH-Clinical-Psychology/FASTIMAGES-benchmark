@@ -118,10 +118,10 @@ plotting.normalize_lims(axs[:, 0])
 plotting.normalize_lims(axs[:, 1])
 
 for ax in axs[:, 0]:
-    ax.set(xlabel='Time (ms)', ylabel='Probability')
+    ax.set(xlabel='time (ms)', ylabel='probability')
 
 for ax in axs[:, 1]:
-    ax.set(xlabel='Time lag (ms)', ylabel='Sequenceness')
+    ax.set(xlabel='time lag (ms)', ylabel='sequenceness')
 
 for ax, label in zip(axs[:, 0], 'ABCDEF'):
     ax.annotate(label, xy=(0, 0.5), xycoords='axes fraction',

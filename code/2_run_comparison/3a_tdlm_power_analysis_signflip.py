@@ -5,9 +5,15 @@ Created on Tue Mar 17 12:07:28 2026
 
 Create power contour plots as a function of trial numbers and sample size.
 
+Test: one-sided sign-flip permutation t-test (H1: sequenceness > 0) with max-t
+correction across lags, 1024 sign flips (stats_utils.signflip_onesided). A draw
+is a detection if a lag within the expected lag +-10 ms is significant.
+Until 2026-11-24 this was mne.stats.permutation_t_test (two-sided, any sign
+counted), and each draw also had a false positive check (column `falsepos`),
+which was removed.
+
 Cluster usage (one job per n_samples value, iterates over all n_trials internally):
-    python 3a_tdlm_power_analysis.py --max_trials 64 --n_samples 15
-    python 3a_tdlm_power_analysis.py --max_trials 64 --n_samples 15 --interval 32
+    python 3a_tdlm_power_analysis_signflip.py --max_trials 64 --n_samples 15
 
 Without arguments, collects all precomputed results and plots contour maps.
 
@@ -19,7 +25,6 @@ os.environ['NO_PRELOADING'] = '1'
 import sys; sys.path.append('..')
 import argparse
 import tdlm
-import mne
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
@@ -27,8 +32,8 @@ import joblib
 import settings
 from meg_utils.misc import make_seed, to_long_df
 from mne_bids import BIDSPath
-from mne.stats import permutation_t_test
 from joblib import Parallel, delayed
+from stats_utils import signflip_onesided
 
 
 intervals = [32, 64, 128, 512]
@@ -46,12 +51,12 @@ pkl_seq = bids_base.copy().update(processing='trials', suffix='sequenceness',
                                   extension='.pkl.gz')
 
 
-def bootstrap(sf, n_trials, n_samples, n_draws=1000):
+def bootstrap(sf, n_trials, n_samples, n_draws=1000, chunk=25):
     """Bootstrap both participants and trials simultaneously.
 
     For each draw: sample n_samples participants (with replacement),
     then for each sampled participant sample n_trials trials (with replacement),
-    run signflip test per participant, collect p-values.
+    average over the trials and run the one-sided signflip test across lags.
 
     Parameters
     ----------
@@ -63,6 +68,8 @@ def bootstrap(sf, n_trials, n_samples, n_draws=1000):
         Number of participants to resample.
     n_draws : int
         Number of bootstrap repetitions.
+    chunk : int
+        Draws computed at once (memory: chunk * n_samples * n_trials * n_lags).
 
     Returns
     -------
@@ -73,19 +80,17 @@ def bootstrap(sf, n_trials, n_samples, n_draws=1000):
     seed = make_seed(n_trials, n_samples)
     rng = np.random.default_rng(seed)
 
-    # pre-draw all indices
+    # pre-draw all indices (the same draws as before)
     subj_idx = rng.integers(0, n_subj, (n_draws, n_samples))
     trial_idx = rng.integers(0, n_trials_orig, (n_draws, n_samples, n_trials))
 
-    ps = []
-    for draw in range(n_draws):
-        # for each sampled participant, average over sampled trials -> mean sequenceness
-        sf_sampled = sf[subj_idx[draw, :, None], trial_idx[draw]].mean(1)
-        # group-level permutation t-test on the mean sequenceness
-        _, p, _ = permutation_t_test(sf_sampled, n_permutations=1024,
-                                     seed=rng, verbose=False, n_jobs=1)
-        ps.append(p)
-    return np.array(ps)
+    ps = np.empty([n_draws, n_features])
+    for start in range(0, n_draws, chunk):
+        d = slice(start, start + chunk)
+        # for each sampled participant, average over sampled trials, [chunk, n_samples, n_lags]
+        sf_sampled = sf[subj_idx[d, :, None], trial_idx[d]].mean(2)
+        _, ps[d] = signflip_onesided(sf_sampled, n_permutations=1024, rng=rng)
+    return ps
 
 
 def run_power_contour(max_trials, n_samples, n_draws=1000, overwrite=False):
@@ -114,8 +119,8 @@ def run_power_contour(max_trials, n_samples, n_draws=1000, overwrite=False):
 
         sf = sf_trials[iv][:, :, 0, 1:]  # [n_subj, n_trials, n_lags], drop lag=0
 
-        ps = pool(delayed(bootstrap)(sf, nt, n_samples) for nt in tqdm(n_trials))
-        ps = np.array(ps)
+        ps = np.array(pool(delayed(bootstrap)(sf, nt, n_samples, n_draws=n_draws)
+                           for nt in tqdm(n_trials)))  # [n_trial_sizes, n_draws, n_lags]
 
         # take p values at the expected time lag+-10ms
         lag_exp = settings.exp_lag[iv]
@@ -134,8 +139,8 @@ def run_power_contour(max_trials, n_samples, n_draws=1000, overwrite=False):
         df = pd.concat([df, df_iv], ignore_index=True)
 
     # add some metadata
-    df.attrs['method'] = 'mne.stats.permutation_t_test'
-    df.attrs['mne.version'] = str(mne.__version__)
+    df.attrs['method'] = ('stats_utils.signflip_onesided: one-sided signflip test, '
+                          'max-t across lags, 1024 sign flips')
     df.attrs['overwrite'] = overwrite
     df.attrs['n_draws'] = n_draws
     df.attrs['max_trials'] = max_trials

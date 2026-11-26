@@ -10,6 +10,10 @@ and produces:
   - mean-across-intervals contour plot per method  (1×1)
   - side-by-side comparison across methods  (1×3)
 
+The false positive rate in the bootstrap (column `falsepos`) was removed on
+2026-11-25: it depends on how well the expected window fits the data, not only
+on the test. Only the false alarms on the resting state (5b) are reported.
+
 @author: simon.kern
 """
 
@@ -39,9 +43,13 @@ bids_base = BIDSPath(
 )
 
 # shared plotting style
-power_levels  = [0.5, 0.6, 0.7, 0.8, 0.9]
-contour_colors = ['#8b0000', '#f46d43', '#fdae61', '#d62728', '#fee08b']
-contour_widths = [1, 1, 1, 3, 1]
+styles = {
+    'power': dict(label='power', cmap='Blues', levels=[0.5, 0.6, 0.7, 0.8, 0.9],
+                  colors=['#8b0000', '#f46d43', '#fdae61', '#d62728', '#fee08b'],
+                  widths=[1, 1, 1, 3, 1]),
+}
+# the sample of the study: participants and trials per speed condition
+final_sample = {'n_samples': 30, 'n_trials': 16}
 
 
 # ── loaders ───────────────────────────────────────────────────────────────────
@@ -73,10 +81,11 @@ def _load_ttest():
 
 # ── shared plot helpers ───────────────────────────────────────────────────────
 
-def _contour_ax(ax, Z, X, Y, i=0):
+def _contour_ax(ax, Z, X, Y, i=0, value='power'):
     """Draw filled contour + threshold lines on ax. Returns cf handle."""
-    cf = ax.contourf(X, Y, Z, levels=np.linspace(0, 1, 21), cmap='Blues')
-    for lvl, col, lw in zip(power_levels, contour_colors, contour_widths):
+    st = styles[value]
+    cf = ax.contourf(X, Y, Z, levels=np.linspace(0, 1, 21), cmap=st['cmap'])
+    for lvl, col, lw in zip(st['levels'], st['colors'], st['widths']):
         ax.contour(X, Y, Z, levels=[lvl], colors=[col], linewidths=lw)
     ax.set_xticks(np.arange(0, int(X.max()) + 10, 10))
     ax.set(xlabel='bootstrapped sample size',
@@ -84,25 +93,24 @@ def _contour_ax(ax, Z, X, Y, i=0):
     return cf
 
 
-def _add_colorbar(fig, cf, axs):
+def _add_colorbar(fig, cf, axs, value='power'):
+    st = styles[value]
     plt.pause(0.1)
     fig.tight_layout(rect=[0, 0, 0.92, 1])
     plt.pause(0.1)
     fig.subplots_adjust(right=0.92)
     # figure-level legend above colorbar
-    legend_handles = [Line2D([], [], color=col, linewidth=lw,
-                             label=f'{int(lvl*100)}%')
-                      for lvl, col, lw in zip(power_levels, contour_colors,
-                                              contour_widths)]
-    fig.legend(handles=legend_handles, title='power',
+    legend_handles = [Line2D([], [], color=col, linewidth=lw, label=f'{lvl*100:g}%')
+                      for lvl, col, lw in zip(st['levels'], st['colors'], st['widths'])]
+    fig.legend(handles=legend_handles, title=st['label'],
                loc='upper right', bbox_to_anchor=(0.99, 0.97), frameon=True)
     cax = fig.add_axes([0.93, 0.08, 0.015, 0.5])
-    fig.colorbar(cf, cax=cax, label='power')
+    fig.colorbar(cf, cax=cax, label=st['label'])
 
 
 # ── per-method plots ──────────────────────────────────────────────────────────
 
-def plot_per_interval(df_power, method_name, savepath):
+def plot_per_interval(df_power, method_name, savepath, value='power'):
     """1×4 contour plot, one panel per speed condition."""
     fig, axs = plt.subplots(1, len(intervals), figsize=[4 * len(intervals), 3.75])
     cf = None
@@ -113,45 +121,29 @@ def plot_per_interval(df_power, method_name, savepath):
             ax.set_title(f'{settings.format_interval(interval)} ms\n(no data)')
             continue
         df_pivot = df_sel.pivot_table(index='n_trials', columns='n_samples',
-                                      values='power', aggfunc='mean')
+                                      values=value, aggfunc='mean')
         X, Y = np.meshgrid(df_pivot.columns.values, df_pivot.index.values)
         Z = df_pivot.values
-        cf = _contour_ax(ax, Z, X, Y, i)
+        cf = _contour_ax(ax, Z, X, Y, i, value)
         ax.set_title(f'{settings.format_interval(interval)} ms')
         ax.set_ylim([2, 60])
         ax.set_xlim([2, 80])
 
-    # fig.suptitle(f'TDLM power contour ({method_name})')
     axs[0].annotate('forward sequenceness',
                      xy=(0, 0.5), xycoords='axes fraction',
                      xytext=(-60, 0), textcoords='offset points',
                      va='center', ha='center', rotation=90,
                      fontsize=16)
     if cf is not None:
-        _add_colorbar(fig, cf, axs)
+        _add_colorbar(fig, cf, axs, value)
     savefig(fig, savepath, tight=False)
     print(f'Saved {savepath}')
 
 
-# def plot_mean(df_power, method_name, savepath):
-#     """1×1 contour plot, mean power across all speed conditions."""
-#     df_mean = df_power.groupby(['n_trials', 'n_samples'])['power'].mean().reset_index()
-#     df_pivot = df_mean.pivot_table(index='n_trials', columns='n_samples', values='power')
-#     X, Y = np.meshgrid(df_pivot.columns.values, df_pivot.index.values)
-#     Z = df_pivot.values
-
-#     fig, ax = plt.subplots(1, 1, figsize=[8, 6])
-#     cf = _contour_ax(ax, Z, X, Y, i=0)
-#     fig.suptitle(f'Power contour: mean across speed conditions ({method_name})')
-#     fig.colorbar(cf, ax=ax, label='power')
-#     savefig(fig, savepath, tight=False)
-#     print(f'Saved {savepath}')
-
-
 # ── comparison plot ───────────────────────────────────────────────────────────
 
-def plot_comparison(datasets):
-    """1×N side-by-side mean-power contour, one panel per method."""
+def plot_comparison(datasets, savepath, value='power'):
+    """1×N side-by-side contour of the mean across speed conditions, one panel per method."""
     n = len(datasets)
     fig, axs = plt.subplots(1, n, figsize=[6 * n, 5], sharey=True, sharex=True)
     if n == 1:
@@ -159,49 +151,18 @@ def plot_comparison(datasets):
     cf = None
     for i, (method_name, df_power) in enumerate(datasets):
         ax = axs[i]
-        df_mean = df_power.groupby(['n_trials', 'n_samples'])['power'].mean().reset_index()
+        df_mean = df_power.groupby(['n_trials', 'n_samples'])[value].mean().reset_index()
         df_pivot = df_mean.pivot_table(index='n_trials', columns='n_samples',
-                                        values='power')
+                                        values=value)
         X, Y = np.meshgrid(df_pivot.columns.values, df_pivot.index.values)
         Z = df_pivot.values
-        cf = _contour_ax(ax, Z, X, Y, i)
+        cf = _contour_ax(ax, Z, X, Y, i, value)
         ax.set_title(method_name)
-    fig.suptitle('Power contour: mean across speed conditions')
+    fig.suptitle(f'{styles[value]["label"].capitalize()} contour: mean across speed conditions')
     if cf is not None:
-        _add_colorbar(fig, cf, axs)
-    savepath = settings.plot_dir + '/figures/tdlm_power_contour_methods_comparison.png'
+        _add_colorbar(fig, cf, axs, value)
     savefig(fig, savepath, tight=False)
     print(f'Saved {savepath}')
-
-
-# ── 80% power curve comparison ────────────────────────────────────────────────
-
-# def plot_80_curve(datasets):
-#     """Plot the 80% power contour line for each method on the same axes.
-
-#     For each method, the mean power across speed conditions is computed,
-#     then the 80% iso-power line is drawn.
-#     """
-#     fig, ax = plt.subplots(1, 1, figsize=[8, 6])
-#     colors = sns.color_palette()
-
-#     for i, (method_name, df_power) in enumerate(datasets):
-#         df_mean = df_power.groupby(['n_trials', 'n_samples'])['power'].mean().reset_index()
-#         df_pivot = df_mean.pivot_table(index='n_trials', columns='n_samples',
-#                                         values='power')
-#         X, Y = np.meshgrid(df_pivot.columns.values, df_pivot.index.values)
-#         Z = df_pivot.values
-#         cs = ax.contour(X, Y, Z, levels=[0.8], colors=[colors[i]], linewidths=2)
-#         cs.collections[0].set_label(method_name)
-
-#     ax.legend(frameon=True)
-#     ax.set(xlabel='bootstrapped sample size',
-#            ylabel='bootstrapped trials per participant',
-#            title='80% power curve (mean across speed conditions)')
-#     fig.tight_layout()
-#     savepath = settings.plot_dir + '/figures/tdlm_power_80_curve_comparison.png'
-#     savefig(fig, savepath)
-#     print(f'Saved {savepath}')
 
 
 #%% ── main ──────────────────────────────────────────────────────────────────────
@@ -213,9 +174,9 @@ all_methods = [
 ]
 
 fnames = {
-    'permutation t-test': ('power_contour_signflip',      'power_contour_signflip_mean'),
-    'ttest':              ('power_contour_ttest',          'power_contour_ttest_mean'),
-    'cluster':            ('power_contour_cluster',        'power_contour_cluster_mean'),
+    'permutation t-test': 'signflip',
+    'ttest':              'ttest',
+    'cluster':            'cluster',
 }
 
 df_all = pd.concat([dfx[1] for dfx in all_methods])
@@ -227,12 +188,16 @@ for method_name, df in all_methods:
         print(f'WARNING: no data found for "{method_name}", skipping')
         continue
     available.append((method_name, df))
-    stem_iv, stem_mean = fnames[method_name]
-    plot_per_interval(df, method_name, settings.plot_dir + f'/figures/tdlm_{stem_iv}.png')
-    # plot_mean(df, method_name, settings.plot_dir + f'/figures/tdlm_{stem_mean}.png')
-
+    stem = fnames[method_name]
+    plot_per_interval(df, method_name, settings.plot_dir + f'/figures/tdlm_power_contour_{stem}.png')
 
 assert len(available) == 3, 'No results found for any method'
-plot_comparison(available)
-# plot_80_curve(available)
+plot_comparison(available, settings.plot_dir + '/figures/tdlm_power_contour_methods_comparison.png')
+
+# power (all tests) for the sample of the study
+df_final = pd.concat([df.assign(method=name) for name, df in available])
+df_final = df_final[(df_final.n_samples == final_sample['n_samples']) &
+                    (df_final.n_trials == final_sample['n_trials'])]
+print(f"power with {final_sample['n_samples']} participants, {final_sample['n_trials']} trials:")
+print(df_final.pivot_table(index='method', columns='interval', values='power').round(3))
 print('Done')

@@ -454,9 +454,25 @@ def load_trial_data_3T(subject, condition='sequence'):
 
 @mem.cache
 def load_fast_sequences(subject, intervals=[32, 64, 128, 512], sfreq=100,
-                       tmin=3.1, tmax=3+(0.512+0.1)*5, verbose=False):
-    """loads the fast sequences as one go, starting 3.1s after the text cue,
-    i.e. 200ms before the first seq stimulus, ranging to maximum of sequences"""
+                       tmin=3.1, tmax=3.3+(0.512+0.1)*5+1.0, verbose=False):
+    """loads the fast sequence trials as epochs relative to the text cue.
+
+    Timing of a trial (task code 3_fast_replay_main.psyexp): cue 1.0 s, blank
+    2.0 s, fixation dot 0.3 s, so the first image appears 3.3 s after the cue
+    (measured in events.tsv: 3.31 s, SD 5 ms, no jitter by design).
+
+    tmin=3.1: the epochs start 200 ms before the first image, i.e. the first
+        image is at sample 20 (at 100 Hz).
+    tmax=3.3+(0.512+0.1)*5+1.0: first image + the longest sequence (5 x 612 ms
+        = 3.06 s) + 1.0 s = 7.36 s after the cue (427 samples at 100 Hz).
+        The 1.0 s covers the TDLM window, which runs until max_lag after the
+        last image (max_lag = 910 ms for ISI 512 ms). The buffer after each
+        sequence lasts 9 s minus the sequence, so no other stimulus appears
+        before tmax.
+        Until 2026-11, tmax was 3+(0.512+0.1)*5 = 6.06 s, which left out the
+        0.3 s fixation dot. The epochs then had 297 samples and stopped 2.75 s
+        after the first image, 300 ms before the 612 ms sequences ended.
+    """
     subject = _norm_subj(subject)
     main_files = layout_MEG.get(subject=subject, suffix='raw',
                             scope='derivatives', proc='clean',
@@ -491,6 +507,10 @@ def load_fast_sequences(subject, intervals=[32, 64, 128, 512], sfreq=100,
         pipe.set_params_all(overwrite_param=True, verbose='WARNING')
 
     data_x, data_y = pipe.transform(main_files[0])
+    # sanity check: all 64 trials are complete from tmin to tmax
+    n_expected = int(round(tmax * sfreq)) - int(round(tmin * sfreq)) + 1
+    assert data_x.shape[0] == 64 and data_x.shape[-1] == n_expected, \
+        f'[sub-{subject}] epochs {data_x.shape}, expected 64 trials of {n_expected} samples'
     data_y -= settings.trigger_base_val_cue + 1  # subtract sequence baseval
     df_beh = load_behaviour(subject, condition='sequence', trial_type='stimulus')
     df_beh['idx'] = np.repeat(np.arange(64), 5)

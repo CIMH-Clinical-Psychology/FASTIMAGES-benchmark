@@ -8,7 +8,6 @@ simply visualize the individual images of the fast images
 @author: simon.kern
 """
 import sys; sys.path.append('..')
-import mne
 from tqdm import tqdm
 import pandas as pd
 import bids_utils
@@ -18,7 +17,7 @@ import numpy as np
 import seaborn as sns
 from meg_utils import plotting
 import matplotlib.pyplot as plt
-from meg_utils.plotting import savefig, normalize_lims
+from meg_utils.plotting import savefig
 from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
 from meg_utils import misc
 from scipy.stats import f_oneway
@@ -81,17 +80,6 @@ for subject in tqdm(subjects_fmri):
 # remove slow condition (this is not the oddball)
 df_fmri_proba = df_fmri_proba[df_fmri_proba.interval<2048]
 
-#%% normalize probabilities
-# we need to normalize the probabilities per subject, per classifier
-
-for (subj, cat), df_sel in df_meg_proba.groupby(['subject', 'classifier']):
-    mean_proba = df_sel['probability'].mean()
-    df_sel['probability'] = df_sel['probability'] / mean_proba
-
-for (subj, cat), df_sel in df_fmri_proba.groupby(['subject', 'classifier']):
-    mean_proba = df_sel['probability'].mean()
-    df_sel['probability'] = df_sel['probability'] / mean_proba
-
 df_fmri_proba['timepoint'] = df_fmri_proba['tr_onset']
 df_fmri_proba['stimulus'] = df_fmri_proba['stim']
 
@@ -133,9 +121,9 @@ for i, df in enumerate([df_meg_proba, df_fmri_proba]):
     axs[i, 0].set(title=f'By serial position ({cond})')
     axs[i, 1].set(title=f'By interval speed ({cond})')
 
-    axs[i, 0].set(ylabel='probability (normalized)',
+    axs[i, 0].set(ylabel='probability',
                   xlabel='time after stim onset (s)')
-    axs[i, 1].set(ylabel='probability (normalized)',
+    axs[i, 1].set(ylabel='probability',
                   xlabel='time after stim onset (s)')
 
 

@@ -134,13 +134,12 @@ ax.fill_between(timepoints, mean_acc - sem_acc, mean_acc + sem_acc,
 
 ax.axhline(1/5, color='gray', linestyle='--', label='chance (1/5)')
 ax.axvline(0, color='k', linestyle='-', alpha=0.3)
-ax.set_xlabel('Timepoint (s)')
-ax.set_ylabel('Decoding Accuracy')
+ax.set_xlabel('timepoint (s)')
+ax.set_ylabel('decoding accuracy')
 ax.set_title('Mean decoding accuracy across participants (each with their best L1)')
 ax.set_ylim([0, 1])
 ax.legend()
 plt.tight_layout()
-plt.savefig('decoding_accuracy_mean_best_l1.png', dpi=150)
 plotting.savefig(fig, f'{plot_dir}/localizer_decoding-all.png')
 
 #%% Peak decoding accuracy vs L1 value (rounded to 1 decimal)
@@ -176,11 +175,11 @@ sns.lineplot(data=df_peak, x='C_rounded', y='accuracy', ax=ax,
              errorbar='se', marker='o')
 ax.axhline(1/5, color='gray', linestyle='--', label='chance (1/5)')
 ax.set_xlabel('L1 regularization value (C, rounded)')
-ax.set_ylabel('Peak decoding accuracy')
+ax.set_ylabel('peak decoding accuracy')
 ax.set_title('Peak decoding accuracy vs L1 value')
 ax.legend()
 plt.tight_layout()
-plt.savefig('peak_accuracy_vs_l1.png', dpi=150)
+plotting.savefig(fig, f'{plot_dir}/peak_accuracy_vs_l1.png')
 
 #%% Heatmap: Peak decoding accuracy per participant across L1 values
 
@@ -190,11 +189,11 @@ heatmap_peak = heatmap_peak.sort_index()
 
 fig, ax = plt.subplots(figsize=[14, 10])
 sns.heatmap(heatmap_peak, ax=ax, cmap='viridis', vmin=0.2, vmax=1,
-            cbar_kws={'label': 'Peak Decoding Accuracy'})
+            cbar_kws={'label': 'peak decoding accuracy'})
 
 ax.set_title('Peak decoding accuracy per participant across L1 values')
 ax.set_xlabel('L1 regularization value (C)')
-ax.set_ylabel('Subject')
+ax.set_ylabel('subject')
 
 plotting.savefig(fig, f'{plot_dir}/heatmap_peak_accuracy_subjects_l1.png')
 
@@ -218,10 +217,10 @@ for i, subj in enumerate(tqdm(subjects_sorted, desc='Creating heatmaps')):
     # Create figure
     ax.clear()
     sns.heatmap(heatmap_data, ax=ax, cmap='viridis', vmin=vmin, vmax=vmax,
-                cbar=True if i==0 else False, cbar_kws={'label': 'Decoding Accuracy'})
+                cbar=True if i==0 else False, cbar_kws={'label': 'decoding accuracy'})
 
     ax.set_title(f'Subject {subj} - Decoding accuracy (vmin={vmin:.2f}, vmax={vmax:.2f})')
-    ax.set_xlabel('Timepoint (ms)')
+    ax.set_xlabel('timepoint (ms)')
     ax.set_ylabel('C (L1 regularization)')
 
     plotting.savefig(fig, f'{plot_dir}/heatmap_l1/accuracy_heatmap_{subj}.png')
@@ -232,10 +231,10 @@ heatmap_mean = heatmap_mean.sort_index(ascending=False)
 
 ax.clear()
 sns.heatmap(heatmap_mean, ax=ax, cmap='viridis', vmin=vmin, vmax=vmax, cbar=False,
-            cbar_kws={'label': 'Decoding Accuracy'})
+            cbar_kws={'label': 'decoding accuracy'})
 
 ax.set_title(f'Mean decoding accuracy across participants (n={len(subjects_sorted)})')
-ax.set_xlabel('Timepoint (ms)')
+ax.set_xlabel('timepoint (ms)')
 ax.set_ylabel('C (L1 regularization)')
 
 plotting.savefig(fig, f'{plot_dir}/heatmap_l1.png')
@@ -271,7 +270,7 @@ for i, trial_label in enumerate(trial_labels):
     ax.axvline(0, color='k', linestyle='-', alpha=0.3)
     sns.lineplot(data=df_stim, x='timepoint', y='proba', hue='class_idx',
                  errorbar='se', ax=ax, legend=(i == 0))
-    ax.set(title=f'True: {stim_name}', ylabel='Probability', xlabel='ms after onset')
+    ax.set(title=f'True: {stim_name}', ylabel='probability', xlabel='ms after onset')
     ax.set_ylim([0, 1])
 
 # Last subplot: mean probability for correct class (target) vs others
@@ -287,13 +286,13 @@ ax.axhline(0.2, color='gray', linestyle='--', alpha=0.7, label='chance')
 ax.axvline(0, color='k', linestyle='-', alpha=0.3)
 sns.lineplot(data=df_proba_target, x='timepoint', y='proba', hue='class_type',
              errorbar='se', ax=ax, palette={'Target': 'green', 'Other': 'red'})
-ax.set(title='Target vs Other classes', ylabel='Probability', xlabel='ms after onset')
+ax.set(title='Target vs Other classes', ylabel='probability', xlabel='ms after onset')
 ax.set_ylim([0, 1])
 ax.legend()
 
 plt.suptitle('Class probabilities over time (mean across participants)')
 plt.tight_layout()
-plt.savefig('localizer_MEG_probabilities.png', dpi=150)
+plotting.savefig(fig, f'{plot_dir}/localizer_probabilities_best-l1.png')
 
 
 #%% SUPPL: plot accuracy per participant

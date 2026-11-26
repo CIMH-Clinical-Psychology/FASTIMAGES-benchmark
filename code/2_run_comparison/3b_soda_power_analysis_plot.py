@@ -11,6 +11,10 @@ and produces:
   - mean-across-intervals contour plot per method  (1×1 or 1×2)
   - side-by-side comparison across methods  (1×3)
 
+The false positive rate in the bootstrap (column `falsepos`) was removed on
+2026-11-25: it depends on how well the predefined periods fit the data, not
+only on the test. Only the false alarms on the resting state (6b) are reported.
+
 @author: simon.kern
 """
 
@@ -44,6 +48,12 @@ bids_base = BIDSPath(
 power_levels  = [0.5, 0.6, 0.7, 0.8, 0.9]
 contour_colors = ['#8b0000', '#f46d43', '#fdae61', '#d62728', '#fee08b']
 contour_widths = [1, 1, 1, 3, 1]
+styles = {
+    'power': dict(label='power', cmap='Blues', levels=power_levels,
+                  colors=contour_colors, widths=contour_widths),
+}
+# the sample of the study: participants and trials per speed condition
+final_sample = {'n_samples': 40, 'n_trials': 15}
 
 
 # ── loaders ───────────────────────────────────────────────────────────────────
@@ -99,10 +109,11 @@ def _load_combined():
 
 # ── shared plot helpers ───────────────────────────────────────────────────────
 
-def _contour_ax(ax, Z, X, Y, i=0):
+def _contour_ax(ax, Z, X, Y, i=0, value='power'):
     """Draw filled contour + threshold lines on ax. Returns cf handle."""
-    cf = ax.contourf(X, Y, Z, levels=np.linspace(0, 1, 21), cmap='Blues')
-    for lvl, col, lw in zip(power_levels, contour_colors, contour_widths):
+    st = styles[value]
+    cf = ax.contourf(X, Y, Z, levels=np.linspace(0, 1, 21), cmap=st['cmap'])
+    for lvl, col, lw in zip(st['levels'], st['colors'], st['widths']):
         ax.contour(X, Y, Z, levels=[lvl], colors=[col], linewidths=lw)
     ax.set_xticks(np.arange(0, int(X.max()) + 10, 10))
     ax.set(xlabel='sample size',
@@ -110,25 +121,24 @@ def _contour_ax(ax, Z, X, Y, i=0):
     return cf
 
 
-def _add_colorbar_and_legend(fig, cf, axs):
+def _add_colorbar_and_legend(fig, cf, axs, value='power'):
+    st = styles[value]
     plt.pause(0.1)
     fig.tight_layout(rect=[0, 0, 0.92, 1])
     plt.pause(0.1)
     fig.subplots_adjust(right=0.92)
     # figure-level legend above colorbar
-    legend_handles = [Line2D([], [], color=col, linewidth=lw,
-                             label=f'{int(lvl*100)}%')
-                      for lvl, col, lw in zip(power_levels, contour_colors,
-                                              contour_widths)]
-    fig.legend(handles=legend_handles, title='power',
+    legend_handles = [Line2D([], [], color=col, linewidth=lw, label=f'{lvl*100:g}%')
+                      for lvl, col, lw in zip(st['levels'], st['colors'], st['widths'])]
+    fig.legend(handles=legend_handles, title=st['label'],
                loc='upper right', bbox_to_anchor=(0.99, 0.88), frameon=True)
     cax = fig.add_axes([0.93, 0.1, 0.015, 0.5])
-    fig.colorbar(cf, cax=cax, label='power')
+    fig.colorbar(cf, cax=cax, label=st['label'])
 
 
 # ── per-method plots ──────────────────────────────────────────────────────────
 
-def plot_per_interval(df_power, method_name, savepath):
+def plot_per_interval(df_power, method_name, savepath, value='power'):
     """Contour plot, one panel per speed condition.
 
     Rows match the unique periods present in the data (e.g. 2 for onset/offset,
@@ -158,10 +168,10 @@ def plot_per_interval(df_power, method_name, savepath):
             assert len(df_sel) > 0
 
             df_pivot = df_sel.pivot_table(index='n_trials', columns='n_samples',
-                                          values='power', aggfunc='mean')
+                                          values=value, aggfunc='mean')
             X, Y = np.meshgrid(df_pivot.columns.values, df_pivot.index.values)
             Z = df_pivot.values
-            cf = _contour_ax(ax, Z, X, Y, i)
+            cf = _contour_ax(ax, Z, X, Y, i, value)
 
             title = f'{settings.format_interval(interval)} ms'
             if period is not None and n_rows > 1:
@@ -184,7 +194,7 @@ def plot_per_interval(df_power, method_name, savepath):
                             va='center', ha='center', rotation=90,
                             fontsize=16)
     if cf is not None:
-        _add_colorbar_and_legend(fig, cf, axs)
+        _add_colorbar_and_legend(fig, cf, axs, value)
     savefig(fig, savepath, tight=False)
     print(f'Saved {savepath}')
 
@@ -337,3 +347,12 @@ for method_name, df in all_methods:
 # plot_80_curve([(n, df) for n, df in available
 #                if {'onset', 'offset'}.issubset(df.period.unique())])
 # print('Done')
+
+# power for the sample of the study
+df_final = pd.concat([df.assign(method=name) for name, df in available])
+df_final = df_final[(df_final.n_samples == final_sample['n_samples']) &
+                    (df_final.n_trials == final_sample['n_trials'])]
+print(f"power with {final_sample['n_samples']} participants, "
+      f"{final_sample['n_trials']} trials:")
+print(df_final.pivot_table(index=['method', 'period'], columns='interval',
+                           values='power').round(3))

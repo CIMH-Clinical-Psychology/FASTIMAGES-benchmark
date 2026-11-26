@@ -92,10 +92,10 @@ plotting.normalize_lims(axs[:, 0])
 plotting.normalize_lims(axs[:, 1])
 
 for ax in axs[:, 0]:
-    ax.set(xlabel='Time (ms)', ylabel='Probability')
+    ax.set(xlabel='time (ms)', ylabel='probability')
 
 for ax in axs[:, 1]:
-    ax.set(xlabel='Time (ms)', ylabel='Slope')
+    ax.set(xlabel='time (ms)', ylabel='slope')
 
 
 for i, (ax, label) in enumerate(zip(axs[:, 0], 'ABCDEF')):

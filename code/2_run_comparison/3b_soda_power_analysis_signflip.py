@@ -5,9 +5,15 @@ Created on Tue Mar 17 2026
 
 Create power contour plots for SODA as a function of trial numbers and sample size.
 
-Uses permutation t-test (sign-flip) on the full slope curve.
+Uses a one-sided sign-flip permutation t-test (H1: slope > 0) with max-t
+correction across all TRs, 1024 sign flips (stats_utils.signflip_onesided).
 Backward-period TRs are sign-flipped so both fwd and bkw are tested for
 positive effects simultaneously. Power is reported separately for each period.
+
+Until 2026-11-24 this was mne.stats.permutation_t_test with tail=1, which uses
+the maximum of |t| as null distribution (about 2.5% instead of 5% for positive
+effects), and each draw also had a false positive check (column `falsepos`),
+which was removed.
 
 Cluster usage (one job per n_samples value, iterates over all n_trials internally):
     python 3b_soda_power_analysis_signflip.py --max_trials 32 --n_samples 15
@@ -21,7 +27,6 @@ import os
 os.environ['NO_PRELOADING'] = '1'
 import sys; sys.path.append('..')
 import argparse
-import mne
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
@@ -29,8 +34,8 @@ import joblib
 import settings
 from meg_utils.misc import make_seed
 from mne_bids import BIDSPath
-from mne.stats import permutation_t_test
 from joblib import Parallel, delayed
+from stats_utils import signflip_onesided
 
 from settings import subjects_3T as subjects
 from settings import intervals_3T as intervals
@@ -78,15 +83,14 @@ def bootstrap(slopes, n_trials, n_samples, n_draws=1000):
     subj_idx = rng.integers(0, n_subj, (n_draws, n_samples))
     trial_idx = rng.integers(0, n_trials_orig, (n_draws, n_samples, n_trials))
 
-    ps = []
-    for draw in range(n_draws):
-        # for each sampled participant, average over sampled trials
-        sampled = slopes[subj_idx[draw, :, None], trial_idx[draw]].mean(1)
-        # permutation t-test, tail=1 because bkw signs are already flipped
-        _, p, _ = permutation_t_test(sampled, n_permutations=1024, tail=1,
-                                     seed=rng, verbose=False, n_jobs=1)
-        ps.append(p)
-    return np.array(ps)
+    ps = np.empty([n_draws, n_features])
+    for start in range(0, n_draws, 100):
+        d = slice(start, start + 100)
+        # for each sampled participant, average over sampled trials, [100, n_samples, n_trs]
+        sampled = slopes[subj_idx[d, :, None], trial_idx[d]].mean(2)
+        # one-sided signflip test, bkw signs are already flipped
+        _, ps[d] = signflip_onesided(sampled, n_permutations=1024, rng=rng)
+    return ps
 
 
 def run_power_contour(max_trials, n_samples, n_draws=1000, overwrite=False):
@@ -144,8 +148,8 @@ def run_power_contour(max_trials, n_samples, n_draws=1000, overwrite=False):
             df = pd.concat([df, df_tmp], ignore_index=True)
 
     # add some metadata
-    df.attrs['method'] = 'mne.stats.permutation_t_test'
-    df.attrs['mne.version'] = str(mne.__version__)
+    df.attrs['method'] = ('stats_utils.signflip_onesided: one-sided signflip test, '
+                          'max-t across TRs, 1024 sign flips')
     df.attrs['overwrite'] = overwrite
     df.attrs['n_draws'] = n_draws
     df.attrs['max_trials'] = max_trials

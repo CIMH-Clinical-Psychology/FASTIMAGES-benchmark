@@ -7,8 +7,11 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --array=2-90
 
-source ~/Nextcloud/ZI/misc/setup_slurm.sh
+source ~/zi_nextcloud/misc/setup_slurm.sh
+# python of the pinned env of requirements.txt (tdlm 0.5.2, soda), as in the revision runs;
+# setup_slurm.sh activates the env `slurm`, which has no soda
+PYTHON=~/.conda/envs/fastimages-v2/bin/python
 
 N_SAMPLES=$SLURM_ARRAY_TASK_ID
 
-python 3a_tdlm_power_analysis_cluster.py --max_trials 64 --n_samples $N_SAMPLES
+"$PYTHON" 3a_tdlm_power_analysis_cluster.py --max_trials 64 --n_samples $N_SAMPLES

@@ -10,6 +10,10 @@ plots from the original papers.
 """
 from __future__ import annotations
 
+import os
+import sys; sys.path.append('..')
+os.environ['NO_PRELOADING'] = '1'  # settings only for plot_dir, no BIDS layout needed
+import settings
 import numpy as np
 import scipy.stats as stats
 import matplotlib.pyplot as plt
@@ -481,6 +485,7 @@ panel_title(axF, "f)", "Slope dynamic $b(t)$")
 # ----------------------------------------------------------------------
 # Save
 # ----------------------------------------------------------------------
-fig.savefig("tdlm_soda_methods.svg")
-fig.savefig("tdlm_soda_methods.png", dpi=300)
-print("Wrote tdlm_soda_methods.svg and tdlm_soda_methods.png")
+savepath = settings.plot_dir + "/figures/tdlm_soda_methods"
+fig.savefig(savepath + ".svg")
+fig.savefig(savepath + ".png", dpi=300)
+print(f"Wrote {savepath}.svg and {savepath}.png")

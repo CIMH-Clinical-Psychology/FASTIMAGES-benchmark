@@ -8,7 +8,12 @@
 #SBATCH --array=1-30
 
 source ~/zi_nextcloud/misc/setup_slurm.sh
+# python of the pinned env of requirements.txt (tdlm 0.5.2, soda), as in the revision runs;
+# setup_slurm.sh activates the env `slurm`, which has no soda
+PYTHON=~/.conda/envs/fastimages-v2/bin/python
 
 SUBJECT=$(printf "%02d" "${SLURM_ARRAY_TASK_ID}")
 
-python 5a_precompute_resting_state_betas.py --subjects $SUBJECT
+"$PYTHON" 5a_tdlm_FA_prepare_rest.py --subjects $SUBJECT
+
+# once all participants are done: python 5a_tdlm_FA_prepare_rest.py --collect

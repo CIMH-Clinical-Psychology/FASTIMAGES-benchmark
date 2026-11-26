@@ -7,7 +7,10 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --array=1-900
 
-source ~/Nextcloud/ZI/misc/setup_slurm.sh
+source ~/zi_nextcloud/misc/setup_slurm.sh
+# python of the pinned env of requirements.txt (tdlm 0.5.2, soda), as in the revision runs;
+# setup_slurm.sh activates the env `slurm`, which has no soda
+PYTHON=~/.conda/envs/fastimages-v2/bin/python
 
 # 30 subjects x 30 L1 values = 900 jobs
 L1_VALUES=(0.1 0.5 1.0 1.5 2.0 2.5 3.0 3.5 4.0 4.5 5.0 5.5 6.0 6.5 7.0 7.5 8.0 8.5 9.0 9.5 10.0 12.0 14.0 16.0 18.0 20.0 25.0 30.0 40.0 50.0)
@@ -26,5 +29,5 @@ L1=${L1_VALUES[$L1_IDX]}
 echo "Running subject $SUBJECT with L1=$L1"
 
 # Run slow2slow first, then slow2fast
-python "$PYTHON_SCRIPT" --subjects "$SUBJECT" --l1 "$L1" --source slow --target slow
-python "$PYTHON_SCRIPT" --subjects "$SUBJECT" --l1 "$L1" --source slow --target fast
+"$PYTHON" "$PYTHON_SCRIPT" --subjects "$SUBJECT" --l1 "$L1" --source slow --target slow
+"$PYTHON" "$PYTHON_SCRIPT" --subjects "$SUBJECT" --l1 "$L1" --source slow --target fast

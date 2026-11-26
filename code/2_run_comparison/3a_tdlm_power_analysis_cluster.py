@@ -8,6 +8,10 @@ Create power contour plots as a function of trial numbers and sample size.
 Uses cluster permutation test. A draw is counted as significant only if
 a cluster overlaps with the expected time lag window (±10 ms).
 
+Until 2026-11-24 each draw also had a false positive check (column `falsepos`:
+a significant cluster that does not overlap the expected time lag window). It
+was removed, the test itself is unchanged (one-sided, tail=1).
+
 Cluster usage (one job per n_samples value, iterates over all n_trials internally):
     python 3a_tdlm_power_analysis_cluster.py --max_trials 64 --n_samples 15
     python 3a_tdlm_power_analysis_cluster.py --max_trials 64 --n_samples 15 --interval 32
@@ -57,7 +61,7 @@ def bootstrap(sf, n_trials, n_samples, lag_exp, n_draws=512):
     For each draw: sample n_samples participants (with replacement),
     then for each sampled participant sample n_trials trials (with replacement),
     run a cluster permutation test. A draw is significant only if any cluster
-    overlaps with the expected lag window [lag_exp-2, lag_exp+1].
+    overlaps with the expected lag window [lag_exp-1, lag_exp+1] (+-10 ms).
 
     Parameters
     ----------
@@ -86,7 +90,9 @@ def bootstrap(sf, n_trials, n_samples, lag_exp, n_draws=512):
     subj_idx = rng.integers(0, n_subj, (n_draws, n_samples))
     trial_idx = rng.integers(0, n_trials_orig, (n_draws, n_samples, n_trials))
 
-    lag_window = set(range(lag_exp - 2, lag_exp + 1))
+    # expected lag +-10 ms (lag_exp is the index after dropping lag 0). Until
+    # 2026-11-23 this was range(lag_exp - 2, lag_exp + 1), i.e. 10 ms too early.
+    lag_window = set(range(lag_exp - 1, lag_exp + 2))
 
     ps = []
     for draw in range(n_draws):
@@ -138,18 +144,18 @@ def run_power_contour(max_trials, n_samples, n_draws=512, overwrite=False):
         # lag=0 was dropped from sf, so subtract 1
         lag_exp = settings.exp_lag[iv] - 1
 
-        p_exps = pool(delayed(bootstrap)(sf, n_trials, n_samples, lag_exp, n_draws=n_draws)
-                      for n_trials in tqdm(trial_numbers))
+        results = pool(delayed(bootstrap)(sf, n_trials, n_samples, lag_exp, n_draws=n_draws)
+                       for n_trials in tqdm(trial_numbers))
 
         rows = [{'n_trials': n_trials, 'n_samples': n_samples, 'interval': iv,
                  'power': (p_exp < 0.05).mean()}
-                for n_trials, p_exp in zip(trial_numbers, p_exps)]
+                for n_trials, p_exp in zip(trial_numbers, results)]
 
         df_out = pd.DataFrame(rows)
         df = pd.concat([df, df_out])
 
     # add some metadata
-    df.attrs['method'] = 'mne.stats.permutation_t_test'
+    df.attrs['method'] = 'mne.stats.permutation_cluster_1samp_test'
     df.attrs['mne.version'] = str(mne.__version__)
     df.attrs['overwrite'] = overwrite
     df.attrs['n_draws'] = n_draws

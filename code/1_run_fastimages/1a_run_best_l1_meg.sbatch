@@ -7,7 +7,10 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --array=1-60
 
-source ~/Nextcloud/ZI/misc/setup_slurm.sh
+source ~/zi_nextcloud/misc/setup_slurm.sh
+# python of the pinned env of requirements.txt (tdlm 0.5.2, soda), as in the revision runs;
+# setup_slurm.sh activates the env `slurm`, which has no soda
+PYTHON=~/.conda/envs/fastimages-v2/bin/python
 
 
 # Calculate subject (1-30) and condition from array task ID
@@ -24,4 +27,4 @@ fi
 
 # Run L1 grid search
 # PYTHON_SCRIPT is set in setup_slurm.sh by replacing .sbatch with .py
-python "$PYTHON_SCRIPT" --subjects "$SUBJECT" --condition "$CONDITION" --overwrite
+"$PYTHON" "$PYTHON_SCRIPT" --subjects "$SUBJECT" --condition "$CONDITION" --overwrite
